@@ -1,0 +1,14 @@
+* text=auto
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.psd binary
+*.exr binary
+*.fbx binary
+*.blend binary
+*.ttf binary
+*.otf binary
+*.dll binary

@@ -1,0 +1,29 @@
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild/
+/[Bb]uilds/
+*.csproj
+*.sln
+*.suo
+*.user
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.vs/
+.idea/
+# Blender
+*.blend1
+__pycache__/
+/[Mm]emoryCaptures/
+# Paketlenmiş build'ler (arkadaşa giden RAR) depoya girmez
+*.rar
+*.zip
+*.7z
