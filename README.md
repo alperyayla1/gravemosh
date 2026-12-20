@@ -97,7 +97,7 @@ Lobide her yetenek, ne yaptığı ve sayılarıyla (bekleme, dolum, hasar, serse
 ## Proje
 
 - **Motor:** Unity 6000.0.42f1 (URP), Netcode for GameObjects (sunucu yetkili), AI Navigation (bot yol bulma).
-- **Unity projesi:** `C:\Users\alper\Ruckus`. Unity Hub'da "Add project from disk" ile açılır.
+- **Unity projesi:** depoyu klonladığın klasör (`git clone https://github.com/alperyayla1/gravemosh.git`). Unity Hub'da "Add project from disk" ile açılır.
 - **Sahne ve derleme:** Unity menüsünde **RUCKUS → 1) Kur** sahneyi, malzemeleri, prefabları ve NavMesh'i yeniden üretir. **RUCKUS → 2) Kur ve Windows için derle** bunlara ek olarak `Build\Gravemosh.exe` dosyasını derler.
 - **Kodlar:** `Assets/Ruckus/Scripts/`
   - `Core`: oyun açılışı, ayarlar, girdi, dil (`Loc.cs`), profil ve lig (`Profile.cs`)

@@ -21,7 +21,8 @@ namespace Ruckus.EditorTools
     {
         const string Root = "Assets/Ruckus";
         const string ScenePath = Root + "/Scenes/Main.unity";
-        const string BuildPath = "C:/Users/alper/Ruckus/Build/Gravemosh.exe";
+        /// <summary>Build/Gravemosh.exe next to the project folder, on whichever machine builds it.</summary>
+        static string BuildPath => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Build", "Gravemosh.exe").Replace('\\', '/');
 
         [MenuItem("RUCKUS/1) Kur (sahne + prefablar)")]
         public static void SetupAll()
