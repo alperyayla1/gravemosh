@@ -60,6 +60,13 @@ namespace Ruckus.EditorTools
                 options = BuildOptions.None
             };
             var report = BuildPipeline.BuildPlayer(opts);
+            // Steam reads the App ID from this file next to the exe (and from the project folder in the editor)
+            if (report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded)
+            {
+                string id = GameConst.SteamAppId.ToString();
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(BuildPath), "steam_appid.txt"), id);
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(Application.dataPath), "steam_appid.txt"), id);
+            }
             Debug.Log("[RuckusBuilder] build result: " + report.summary.result + " size=" + report.summary.totalSize + " errors=" + report.summary.totalErrors);
             if (Application.isBatchMode && report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(2);
         }

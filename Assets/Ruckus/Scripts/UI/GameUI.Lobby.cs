@@ -14,6 +14,8 @@ namespace Ruckus
         readonly List<UIKit.Btn> diffBtns = new List<UIKit.Btn>();
         UIKit.Btn botBtn, startBtn, teamBtn, readyBtn;
         Text lobbyModeTitle, lobbyModeDesc, lobbyHostInfo, heroName, heroTitle, heroRole, heroDesc;
+        UIKit.Btn steamInviteBtn, steamCodeBtn;
+        float codeCopiedUntil;
         Image heroRoleBg;
         readonly List<(Image fill, Text val)> statGauges = new List<(Image, Text)>();
         // every ability is listed with what it does, no hovering needed
@@ -68,6 +70,13 @@ namespace Ruckus
             lobbyModeTitle = UIKit.Txt(lobby, "modeTitle", "", 44, UIKit.Yellow, TextAnchor.UpperCenter, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-60, -22), new Vector2(900, 60), FontStyle.Bold, true);
             lobbyModeDesc = UIKit.Txt(lobby, "modeDesc", "", 24, Color.white, TextAnchor.UpperCenter, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-60, -76), new Vector2(900, 34), FontStyle.Normal, true);
             UIKit.Button(lobby, "leave", Loc.S("LEAVE", "AYRIL"), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-30, -26), new Vector2(180, 60), () => Game.I.Leave(), null, 26, UIKit.Red);
+            // Steam lobby: the invite window, and the lobby code for when the overlay does not open
+            steamInviteBtn = UIKit.Button(lobby, "steamInvite", Loc.S("INVITE (STEAM)", "DAVET ET (STEAM)"), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-224, -26), new Vector2(260, 60),
+                                          () => SteamNet.I?.Invite(), new Color(0.1f, 0.14f, 0.22f, 0.95f), 22, UIKit.Cyan);
+            steamCodeBtn = UIKit.Button(lobby, "steamCode", "", new Vector2(1, 1), new Vector2(1, 1), new Vector2(-30, -96), new Vector2(454, 44),
+                                        () => { SteamNet.I?.CopyCode(); codeCopiedUntil = Time.unscaledTime + 2.5f; lobbyDirty = true; }, null, 18);
+            steamInviteBtn.rt.gameObject.SetActive(false);
+            steamCodeBtn.rt.gameObject.SetActive(false);
 
             // hero cards (left)
             UIKit.Txt(lobby, "pick", Loc.S("CHOOSE YOUR HERO", "KAHRAMANINI SEÇ"), 30, Color.white, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -150), new Vector2(480, 40), FontStyle.Bold, true);
@@ -211,6 +220,14 @@ namespace Ruckus
             lobbyDirty = false;
             lobbyRefresh = 0.25f;
 
+            bool steamLobby = SteamNet.InLobby && Game.I.UsingSteam;
+            steamInviteBtn.rt.gameObject.SetActive(steamLobby);
+            steamCodeBtn.rt.gameObject.SetActive(steamLobby);
+            if (steamLobby)
+                steamCodeBtn.label.text = Time.unscaledTime < codeCopiedUntil
+                    ? Loc.S("CODE COPIED: send it to your friend", "KOD KOPYALANDI: arkadaşına gönder")
+                    : Loc.S("LOBBY CODE: ", "LOBİ KODU: ") + SteamNet.LobbyCode + Loc.S("  (copy)", "  (kopyala)");
+
             var mode = mm.Mode;
             lobbyModeTitle.text = ModeInfo.Name(mode);
             lobbyModeDesc.text = ModeInfo.Desc(mode);
@@ -225,6 +242,7 @@ namespace Ruckus
             readyBtn.SetSelected(lp.readyNv.Value, UIKit.Green);
             teamBtn.rt.gameObject.SetActive(ModeInfo.IsTeam(mode));
             lobbyHostInfo.text = Game.Offline ? "" :
+                                 host && Game.I.UsingSteam ? Loc.S("Steam server open  •  Invite friends or send them the lobby code  •  You start the match", "Steam sunucusu açık  •  Arkadaşlarını davet et ya da lobi kodunu gönder  •  Maçı sen başlatırsın") :
                                  host ? Loc.S("Server open  •  Port ", "Sunucu açık  •  Port ") + Game.Settings.port + Loc.S("  •  Local IP: ", "  •  Yerel IP: ") + LocalIps() + Loc.S("  •  You start the match", "  •  Maçı sen başlatırsın") :
                                  Loc.S("Connected — waiting for the host to start", "Sunucuya bağlısın — sunucu sahibinin maçı başlatması bekleniyor");
 

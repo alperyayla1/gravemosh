@@ -50,6 +50,8 @@ namespace Ruckus
         public const int TeamSize = 2;
         public const int HeroCount = 3;
         public const ushort DefaultPort = 7777;
+        /// <summary>Steam App ID. 480 is Valve's public test app (Spacewar) until GRAVEMOSH has its own.</summary>
+        public const uint SteamAppId = 480;
         public const float Gravity = -26f;
         public const float JumpVelocity = 9.2f;
         public const float MaxStamina = 100f;

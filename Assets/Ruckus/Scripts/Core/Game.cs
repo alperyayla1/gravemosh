@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Steamworks;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
@@ -41,6 +42,7 @@ namespace Ruckus
 
         NetworkManager nm;
         UnityTransport transport;
+        SteamTransport steamTransport;
         bool quitting;
 
         // auto-test
@@ -61,6 +63,8 @@ namespace Ruckus
             FixAmbient();
             nm = FindAnyObjectByType<NetworkManager>();
             transport = nm != null ? nm.GetComponent<UnityTransport>() : null;
+            if (nm != null) steamTransport = nm.gameObject.AddComponent<SteamTransport>();
+            new GameObject("SteamNet").AddComponent<SteamNet>();
 
             new GameObject("Sfx").AddComponent<Sfx>();
             new GameObject("FxManager").AddComponent<FxManager>();
@@ -111,6 +115,8 @@ namespace Ruckus
         static string SettingsPath => Path.Combine(Application.persistentDataPath, TestRun ? "ruckus_settings_autotest.json" : "ruckus_settings.json");
 
         static int testRun = -1;
+        /// <summary>Started with -mute: no sound (automatic checks).</summary>
+        static bool Muted => Environment.GetCommandLineArgs().Contains("-mute");
         /// <summary>Started with -autotest: profile and settings go to separate files.</summary>
         public static bool TestRun
         {
@@ -142,7 +148,7 @@ namespace Ruckus
         {
             var s = Settings;
             // the bot test runs silent: it pops up while the player may have headphones on
-            AudioListener.volume = TestRun ? 0f : s.master;
+            AudioListener.volume = TestRun || Muted ? 0f : s.master;
             Sfx.ApplyVolumes();
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp != null)
@@ -178,11 +184,39 @@ namespace Ruckus
         // ============================================================ SESSION
         public bool InSession => nm != null && (nm.IsListening || nm.IsClient);
         public bool IsHost => nm != null && nm.IsServer;
+        /// <summary>The session runs over Steam (lobby + Steam networking) rather than IP.</summary>
+        public bool UsingSteam => nm != null && steamTransport != null && nm.NetworkConfig.NetworkTransport == steamTransport;
 
-        void PrepareCommon()
+        void PrepareCommon(NetworkTransport via = null)
         {
             LastDisconnectReason = null;
             nm.NetworkConfig.ConnectionData = Encoding.UTF8.GetBytes(GameConst.Version);
+            nm.NetworkConfig.NetworkTransport = via != null ? via : transport;
+        }
+
+        /// <summary>Host over Steam: friends join through the Steam lobby, no IP or port needed.</summary>
+        public bool StartSteamHost()
+        {
+            if (InSession || steamTransport == null) return false;
+            PrepareCommon(steamTransport);
+            Offline = false;
+            if (nm.StartHost()) return true;
+            nm.NetworkConfig.NetworkTransport = transport;
+            GameUI.I?.ShowError(Loc.S("Could not start the Steam server. Is Steam running?", "Steam sunucusu başlatılamadı. Steam açık mı?"));
+            return false;
+        }
+
+        /// <summary>Join a Steam host (the lobby owner) over Steam networking.</summary>
+        public bool StartSteamClient(CSteamID host)
+        {
+            if (InSession || steamTransport == null) return false;
+            PrepareCommon(steamTransport);
+            Offline = false;
+            steamTransport.HostId = host;
+            if (nm.StartClient()) return true;
+            nm.NetworkConfig.NetworkTransport = transport;
+            GameUI.I?.ShowError(Loc.S("Could not start the Steam connection.", "Steam bağlantısı başlatılamadı."));
+            return false;
         }
 
         public void StartOffline()
@@ -231,6 +265,7 @@ namespace Ruckus
         void Cleanup()
         {
             Offline = false;
+            SteamNet.LeaveLobby();
             foreach (var b in Brawler.All.ToList()) if (b != null && b.visual != null) Destroy(b.visual.gameObject);
             Brawler.All.Clear();
             NetPlayer.All.Clear();
@@ -328,6 +363,7 @@ namespace Ruckus
                 StartCoroutine(AutoHost(need));
             }
             else if (args.Contains("-autojoin")) StartCoroutine(AutoJoin(Arg("-autojoin", args) ?? "127.0.0.1"));
+            else if (args.Contains("-steamhost")) StartCoroutine(AutoSteamHost());
         }
 
         IEnumerator QuitAfter(float s)
@@ -441,6 +477,15 @@ namespace Ruckus
                 Shot("h02_match_" + i);
                 LogState();
             }
+        }
+
+        /// <summary>-steamhost: opens a Steam server and lobby by itself and logs the result (a check that Steam hosting works).</summary>
+        IEnumerator AutoSteamHost()
+        {
+            yield return new WaitForSecondsRealtime(2f);
+            SteamNet.I?.HostLobby();
+            yield return new WaitForSecondsRealtime(8f);
+            Debug.Log("[Ruckus] STEAMHOST steam=" + SteamNet.Available + " host=" + IsHost + " overSteam=" + UsingSteam + " lobby=" + SteamNet.InLobby);
         }
 
         IEnumerator AutoJoin(string ip)

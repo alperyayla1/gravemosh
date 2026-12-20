@@ -304,7 +304,7 @@ namespace Ruckus
 
         void BuildJoin()
         {
-            var box = Modal("Join", Loc.S("JOIN GAME", "SUNUCUYA KATIL"), new Vector2(760, 500), UIKit.Cyan);
+            var box = Modal("Join", Loc.S("JOIN GAME", "SUNUCUYA KATIL"), new Vector2(760, 660), UIKit.Cyan);
             joinPanel = (RectTransform)box.parent;
             UIKit.Txt(box, "ipl", Loc.S("SERVER IP ADDRESS", "SUNUCU IP ADRESİ"), 22, UIKit.TextDim, TextAnchor.MiddleLeft, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-40, -120), new Vector2(560, 30), FontStyle.Bold);
             ipField = UIKit.Input(box, "ip", Game.Settings.lastIp, Loc.S("e.g. 192.168.1.20", "örn. 192.168.1.20"), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-70, -154), new Vector2(500, 60));
@@ -312,6 +312,18 @@ namespace Ruckus
             portField = UIKit.Input(box, "port", Game.Settings.port.ToString(), "7777", new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(255, -154), new Vector2(140, 60));
             UIKit.Txt(box, "info", Loc.S("On the same network enter the host's local IP; over the internet enter its\npublic IP (the host must forward the port).", "Aynı ağdaysanız sunucunun yerel IP adresini, internetten bağlanıyorsanız\nsunucunun genel IP adresini girin (sunucu tarafında port yönlendirmesi gerekir)."),
                       19, new Color(1, 1, 1, 0.6f), TextAnchor.UpperCenter, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -240), new Vector2(680, 70));
+            // Steam: an invite joins by itself; the lobby code is the fallback when the overlay is off
+            UIKit.Txt(box, "sl", Loc.S("STEAM LOBBY CODE", "STEAM LOBİ KODU"), 22, UIKit.TextDim, TextAnchor.MiddleLeft, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-40, -330), new Vector2(560, 30), FontStyle.Bold);
+            var codeField = UIKit.Input(box, "code", "", Loc.S("paste the code your friend sent", "arkadaşının gönderdiği kodu yapıştır"), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-70, -364), new Vector2(500, 60), 22);
+            var steamJoin = UIKit.Button(box, "steamJoin", Loc.S("JOIN", "KATIL"), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(255, -364), new Vector2(140, 60), () =>
+            {
+                if (SteamNet.I == null || !SteamNet.I.JoinByCode(codeField.text)) ShowError(Loc.S("That is not a lobby code.", "Bu bir lobi kodu değil."));
+            }, new Color(0.1f, 0.14f, 0.22f, 0.95f), 26, UIKit.Cyan);
+            steamJoin.button.interactable = SteamNet.Available;
+            UIKit.Txt(box, "sinfo", SteamNet.Available
+                          ? Loc.S("Got a Steam invite? Just accept it: the game connects by itself.", "Steam'den davet aldıysan kabul etmen yeterli, oyun kendiliğinden bağlanır.")
+                          : Loc.S("Steam must be running to join over Steam.", "Steam ile katılmak için Steam açık olmalı."),
+                      19, new Color(1, 1, 1, 0.6f), TextAnchor.UpperCenter, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -440), new Vector2(680, 50));
             UIKit.Button(box, "connect", Loc.S("CONNECT", "BAĞLAN"), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(130, 40), new Vector2(320, 74), () =>
             {
                 Game.Settings.lastIp = ipField.text.Trim();
@@ -324,11 +336,15 @@ namespace Ruckus
 
         void BuildHost()
         {
-            var box = Modal("Host", Loc.S("HOST GAME", "SUNUCU KUR"), new Vector2(760, 520), UIKit.Pink);
+            var box = Modal("Host", Loc.S("HOST GAME", "SUNUCU KUR"), new Vector2(760, 640), UIKit.Pink);
             hostPanel = (RectTransform)box.parent;
             UIKit.Txt(box, "pl", "PORT", 22, UIKit.TextDim, TextAnchor.MiddleLeft, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-150, -120), new Vector2(300, 30), FontStyle.Bold);
             hostPortField = UIKit.Input(box, "port", Game.Settings.port.ToString(), "7777", new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-150, -154), new Vector2(300, 60));
             hostInfo = UIKit.Txt(box, "info", "", 20, new Color(1, 1, 1, 0.7f), TextAnchor.UpperCenter, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -235), new Vector2(680, 140));
+            var steamHost = UIKit.Button(box, "steam", SteamNet.Available ? Loc.S("HOST ON STEAM  (INVITE FRIENDS)", "STEAM İLE KUR  (ARKADAŞ DAVETİ)") : Loc.S("STEAM IS NOT RUNNING", "STEAM AÇIK DEĞİL"),
+                                         new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 134), new Vector2(620, 70), () => SteamNet.I?.HostLobby(),
+                                         new Color(0.1f, 0.14f, 0.22f, 0.95f), 26, UIKit.Cyan);
+            steamHost.button.interactable = SteamNet.Available;
             UIKit.Button(box, "start", Loc.S("START SERVER", "SUNUCUYU BAŞLAT"), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(130, 40), new Vector2(360, 74), () =>
             {
                 if (ushort.TryParse(hostPortField.text.Trim(), out var p)) Game.Settings.port = p;

@@ -16,6 +16,16 @@ Boş kalan yerleri botlar doldurur. Sonradan gelen oyuncu bir botun yerine geçe
 
 > İnternet üzerinden oynamak için sunucuyu kuran kişinin modemde UDP 7777 portunu yönlendirmesi gerekir. Windows ilk sunucu açılışında güvenlik duvarı izni isteyebilir; izin vermezsen yalnızca aynı bilgisayardan bağlanılabilir.
 
+### Steam ile oynamak
+
+Steam açıkken **HOST GAME → STEAM İLE KUR** sunucuyu Steam üzerinden açar. IP ya da port gerekmez; bağlantı Valve'ın sunucuları üzerinden kurulur.
+
+- Lobide **DAVET ET (STEAM)** Steam'in davet penceresini açar. Arkadaşın daveti kabul edince oyun kendiliğinden bağlanır; arkadaşının da Steam'i ve oyunu açık olmalı.
+- Davet penceresi açılmazsa lobideki **LOBİ KODU**na tıkla (kopyalanır) ve kodu arkadaşına gönder. Arkadaşın **JOIN GAME → STEAM LOBİ KODU** alanına yapıştırıp **KATIL**'a basar.
+- Lobi arkadaşlara özel: yalnızca Steam arkadaşların katılabilir. En fazla 4 oyuncu.
+- Şimdilik Valve'ın test kimliği (App ID 480, "Spacewar") kullanılıyor; Steam'de "Spacewar oynuyor" görünürsün. Oyunun kendi App ID'si gelince `Core/GameDefs.cs` içindeki `GameConst.SteamAppId` değiştirilir; build `steam_appid.txt` dosyasını kendisi yazar.
+- Kod: `Core/SteamNet.cs` (lobi, davet, katılma) ve `Core/SteamTransport.cs` (Netcode için Steam bağlantısı).
+
 ### Kontroller
 
 | Tuş | Eylem |
@@ -130,10 +140,12 @@ Gravemosh.exe -autotest -windowed -shots <klasör>             # otomatik maç +
 Gravemosh.exe -autohost 2 -port 7777                          # sunucu kur, 1 oyuncu gelince maçı başlat
 Gravemosh.exe -autojoin 127.0.0.1 -port 7777                  # sunucuya otomatik katıl
 Gravemosh.exe -lang tr                                        # Türkçe başlat
+Gravemosh.exe -steamhost -mute -windowed                      # Steam'de sunucu + lobi aç, sonucu log'a yaz
 ```
 
 ## Lisanslar ve katkılar
 
 - **Müzik:** nene (CC0): "Boss Battle #9 [Metal]", "Fight for Better Future", "Short Theme". Zander Noriega (CC-BY 3.0): "Dragged Through Hellfire", "Ironbound", "Fight Them Until We Can't". Hepsi OpenGameArt.org'dan.
-- **Ses efektleri:** `Art/gen_audio_v3.py` ile tamamen sentezlendi, dışarıdan ses kullanılmadı. Tokmak'ın vuruşları davul, Voltaj'ınkiler distorsiyonlu gitar, Siren'inkiler çivili tahta sopa sesi. (Eski Kenney CC0 sesleri `Art/gen_audio_v2.py` ile üretilmişti.)
+- **Ses efektleri:** `Art/gen_audio_v3.py` ile tamamen sentezlendi, dışarıdan ses kullanılmadı. Tokmak'ın vuruşları davul, Voltaj'ınkiler distorsiyonlu gitar, Siren'inkiler çivili tahta sopa sesi. Voltaj'ın R sesi Kenney (CC0) "forceField" kaydı. (Eski Kenney CC0 sesleri `Art/gen_audio_v2.py` ile üretilmişti.)
 - **Yazı tipleri:** Pirata One ve Barlow Condensed (SIL Open Font License).
+- **Steam:** Steamworks.NET (Riley Labrecque, MIT lisansı) ve Valve'ın steam_api kütüphanesi.
