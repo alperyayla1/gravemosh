@@ -8,14 +8,14 @@ namespace Ruckus
     /// <summary>One frame of player/bot intent. Button presses are counters so dropped packets never lose a press.</summary>
     public struct BrawlInput : INetworkSerializable, IEquatable<BrawlInput>
     {
-        public const byte HeldLight = 1, HeldSkill = 2, HeldDash = 4, HeldJump = 8, HeldSprint = 16;
+        public const byte HeldLight = 1, HeldSkill = 2, HeldDash = 4, HeldJump = 8, HeldSprint = 16, HeldInteract = 32;
 
         public Vector2 move;
         public Vector3 aim;
         public float yaw;
         public byte held;
         // light = LMB, skill = RMB, jump = SPACE, dash = SHIFT (roll / air dash), ult = R (charges), interact = E; Ctrl held = HeldSprint
-        public byte light, skill, jump, dash, ult, interact;
+        public byte light, skill, jump, dash, ult, interact, item;   // item = Q
 
         public bool Held(byte bit) => (held & bit) != 0;
 
@@ -31,10 +31,11 @@ namespace Ruckus
             s.SerializeValue(ref dash);
             s.SerializeValue(ref ult);
             s.SerializeValue(ref interact);
+            s.SerializeValue(ref item);
         }
 
         public bool Equals(BrawlInput o) => move == o.move && aim == o.aim && yaw == o.yaw && held == o.held && light == o.light &&
-                                            skill == o.skill && jump == o.jump && dash == o.dash && ult == o.ult && interact == o.interact;
+                                            skill == o.skill && jump == o.jump && dash == o.dash && ult == o.ult && interact == o.interact && item == o.item;
     }
 
     /// <summary>Replicated animation/action state.</summary>
@@ -87,6 +88,8 @@ namespace Ruckus
         public short kills, deaths, assists;
         public int damage, healing;
         public ulong brawlerId;
+        public short slays, revives;   // the dead put down, allies pulled back up
+        public uint medals;
 
         public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter
         {
@@ -102,11 +105,15 @@ namespace Ruckus
             s.SerializeValue(ref damage);
             s.SerializeValue(ref healing);
             s.SerializeValue(ref brawlerId);
+            s.SerializeValue(ref slays);
+            s.SerializeValue(ref revives);
+            s.SerializeValue(ref medals);
         }
 
         public bool Equals(ScoreRow o) => slot == o.slot && name.Equals(o.name) && hero == o.hero && team == o.team && bot == o.bot &&
                                           client == o.client && kills == o.kills && deaths == o.deaths && assists == o.assists &&
-                                          damage == o.damage && healing == o.healing && brawlerId == o.brawlerId;
+                                          damage == o.damage && healing == o.healing && brawlerId == o.brawlerId &&
+                                          slays == o.slays && revives == o.revives && medals == o.medals;
     }
 
     /// <summary>Safe conversion of (possibly Turkish, multi-byte) text into fixed network strings.</summary>

@@ -87,7 +87,7 @@ namespace Ruckus
         }
 
         // ============================================================ LOBBY CONTROL (host)
-        public void SetMode(GameMode m) { if (IsServer && Phase == MatchPhase.Lobby) modeNv.Value = (byte)GameMode.TeamDeathmatch; }
+        public void SetMode(GameMode m) { if (IsServer && Phase == MatchPhase.Lobby) modeNv.Value = (byte)(System.Array.IndexOf(ModeInfo.Playable, m) >= 0 ? m : GameMode.TeamDeathmatch); }
         public void SetBotFill(bool b) { if (IsServer) botFillNv.Value = b; }
         public void SetBotDifficulty(BotDifficulty d) { if (IsServer) botDiffNv.Value = (byte)d; }
 
@@ -106,8 +106,11 @@ namespace Ruckus
             pickupMaskNv.Value = 0xFFFFFFFF;
             throwMaskNv.Value = 0xFFFFFFFF;
             ResetInteractables();
+            ResetProps();
             streaks.Clear(); multi.Clear(); lastKillTime.Clear();
             firstBlood = false;
+            dmgAcc.Clear(); healAcc.Clear();
+            ResetHorde();
             ClearProjectilesAndZones();
 
             var mode = Mode;
@@ -119,14 +122,25 @@ namespace Ruckus
             int slotTeam = 10;
             foreach (var p in humans)
             {
-                byte team = ModeInfo.IsTeam(mode) ? (byte)Mathf.Clamp(p.teamNv.Value, 0, 1) : (byte)(slotTeam++);
+                byte team = mode == GameMode.NightWatch ? (byte)0 : ModeInfo.IsTeam(mode) ? (byte)Mathf.Clamp(p.teamNv.Value, 0, 1) : (byte)(slotTeam++);
                 entries.Add((p.DisplayName, p.heroNv.Value, team, p.OwnerClientId, false));
             }
             var rnd = new System.Random();
             var names = BotNames.Names.OrderBy(_ => rnd.Next()).ToList();
             int ni = 0;
             string BotName() => "BOT " + names[(ni++) % names.Count];
-            if (BotFill)
+            if (mode == GameMode.NightWatch)
+            {
+                // the whole band on one side
+                var heroes = entries.Select(e => e.hero).ToList();
+                while (BotFill && entries.Count < NightTeam)
+                {
+                    byte h = PickBotHero(heroes, rnd);
+                    heroes.Add(h);
+                    entries.Add((BotName(), h, 0, GameConst.BotController, true));
+                }
+            }
+            else if (BotFill)
             {
                 if (ModeInfo.IsTeam(mode))
                 {
@@ -166,30 +180,37 @@ namespace Ruckus
             var teamCounts = new int[2];
             foreach (var e in entries)
             {
-                var go = Instantiate(brawlerPrefab);
-                var b = go.GetComponent<Brawler>();
-                b.heroNv.Value = e.hero;
-                b.teamNv.Value = e.team;
-                b.controllerNv.Value = e.client;
-                b.nameNv.Value = NetText.F32(e.name);
-                b.slotNv.Value = slot;
-                b.looksNv.Value = !e.bot && humanLooks.TryGetValue(e.client, out var lk) ? lk : Cosmetics.RandomBot(rnd);
                 Vector3 pos; Quaternion rot;
                 if (ModeInfo.IsTeam(mode)) Arena.TeamSpawn(e.team, teamCounts[e.team]++, out pos, out rot);
                 else Arena.FfaSpawn(slot, out pos, out rot);
-                go.transform.SetPositionAndRotation(pos, rot);
-                go.GetComponent<NetworkObject>().Spawn(true);
-                b.SetFrozen(true);
-                rows.Add(new ScoreRow
-                {
-                    slot = slot, name = NetText.F32(e.name), hero = e.hero, team = e.team, bot = e.bot,
-                    client = e.client, brawlerId = b.NetworkObjectId
-                });
+                ushort looks = !e.bot && humanLooks.TryGetValue(e.client, out var lk) ? lk : Cosmetics.RandomBot(rnd);
+                SpawnFighter(slot, e.name, e.hero, e.team, e.client, e.bot, looks, pos, rot).SetFrozen(true);
                 slot++;
             }
             phaseNv.Value = (byte)MatchPhase.Countdown;
             phaseEndNv.Value = Now + GameConst.CountdownTime;
             MatchStartRpc();
+        }
+
+        /// <summary>Puts one player or bot in the arena and on the scoreboard.</summary>
+        Brawler SpawnFighter(int slot, string name, byte hero, byte team, ulong client, bool bot, ushort looks, Vector3 pos, Quaternion rot)
+        {
+            var go = Instantiate(brawlerPrefab);
+            var b = go.GetComponent<Brawler>();
+            b.heroNv.Value = hero;
+            b.teamNv.Value = team;
+            b.controllerNv.Value = client;
+            b.nameNv.Value = NetText.F32(name);
+            b.slotNv.Value = slot;
+            b.looksNv.Value = looks;
+            go.transform.SetPositionAndRotation(pos, rot);
+            go.GetComponent<NetworkObject>().Spawn(true);
+            rows.Add(new ScoreRow
+            {
+                slot = slot, name = NetText.F32(name), hero = hero, team = team, bot = bot,
+                client = client, brawlerId = b.NetworkObjectId
+            });
+            return b;
         }
 
         static string Trunc(string s, int n) => string.IsNullOrEmpty(s) ? "?" : (s.Length > n ? s.Substring(0, n) : s);
@@ -230,16 +251,31 @@ namespace Ruckus
             if (np == null) yield break;
             // join the team with fewest humans, take over one of its bots
             Brawler pick = null;
-            if (ModeInfo.IsTeam(Mode))
+            if (Mode == GameMode.NightWatch) pick = Brawler.All.FirstOrDefault(b => b.IsBot && !b.IsMob);
+            else if (ModeInfo.IsTeam(Mode))
             {
                 int humansA = Brawler.All.Count(b => !b.IsBot && b.Team == 0);
                 int humansB = Brawler.All.Count(b => !b.IsBot && b.Team == 1);
                 int pref = np.teamNv.Value;
                 if (humansA != humansB) pref = humansA < humansB ? 0 : 1;
-                pick = Brawler.All.FirstOrDefault(b => b.IsBot && b.Team == pref) ?? Brawler.All.FirstOrDefault(b => b.IsBot);
+                pick = Brawler.All.FirstOrDefault(b => b.IsBot && !b.IsMob && b.Team == pref) ?? Brawler.All.FirstOrDefault(b => b.IsBot && !b.IsMob);
             }
-            else pick = Brawler.All.FirstOrDefault(b => b.IsBot);
-            if (pick == null) yield break;
+            else pick = Brawler.All.FirstOrDefault(b => b.IsBot && !b.IsMob);
+            if (pick == null)
+            {
+                // no bot to take over: walk in as one more, if there is room
+                if (!ModeInfo.IsTeam(Mode) || (Phase != MatchPhase.Playing && Phase != MatchPhase.Countdown)) yield break;
+                int c0 = 0, c1 = 0, top = -1;
+                foreach (var r in rows) { if (r.team == 0) c0++; else c1++; top = Mathf.Max(top, r.slot); }
+                byte tm = (byte)(Mode == GameMode.NightWatch || c0 <= c1 ? 0 : 1);
+                if (Mode == GameMode.NightWatch ? c0 >= GameConst.MaxPlayers : (tm == 0 ? c0 : c1) >= GameConst.TeamSize) yield break;
+                Arena.TeamSpawn(tm, top + 1, out var jp, out var jr);
+                var nb = SpawnFighter(top + 1, np.DisplayName, np.heroNv.Value, tm, clientId, false, np.looksNv.Value, jp, jr);
+                if (Phase == MatchPhase.Countdown) nb.SetFrozen(true);
+                np.teamNv.Value = tm;
+                AnnounceKey(0, np.DisplayName, 0);
+                yield break;
+            }
             pick.controllerNv.Value = clientId;
             pick.bot = null;
             pick.nameNv.Value = NetText.F32(np.DisplayName);
@@ -284,14 +320,16 @@ namespace Ruckus
                     if (now >= PhaseEnd)
                     {
                         phaseNv.Value = (byte)MatchPhase.Playing;
-                        phaseEndNv.Value = now + GameConst.MatchLength;
+                        phaseEndNv.Value = now + (Mode == GameMode.NightWatch ? 36000f : GameConst.MatchLength); // the night has no clock
                         foreach (var b in Brawler.All) b.SetFrozen(false);
                         AnnounceKey(1, null, 2);
+                        if (ModeInfo.HasHorde(Mode)) HordeBegins(now); else playT0 = now;
                     }
                     break;
                 case MatchPhase.Playing:
                     UpdateRespawns(now);
                     UpdatePickups(now);
+                    if (ModeInfo.HasHorde(Mode)) UpdateHorde(now, dt);
                     if (Mode == GameMode.KingOfTheHill) UpdateKoth(dt);
                     if (now >= PhaseEnd) EndMatch();
                     break;
@@ -305,7 +343,8 @@ namespace Ruckus
         {
             foreach (var b in Brawler.All)
             {
-                if (!b.IsDead) continue;
+                if (!b.IsDead || b.IsMob) continue;
+                if (Mode == GameMode.NightWatch) continue; // allies bring them back
                 if (now < b.respawnAtNv.Value) continue;
                 Vector3 pos; Quaternion rot;
                 if (ModeInfo.IsTeam(Mode)) Arena.TeamSpawn(b.Team, Random.Range(0, 2), out pos, out rot);
@@ -329,7 +368,7 @@ namespace Ruckus
                 }
                 foreach (var b in Brawler.All)
                 {
-                    if (b.IsDead) continue;
+                    if (b.IsDead || b.IsMob) continue;
                     Vector3 d = b.transform.position - pk.pos;
                     if (Mathf.Abs(d.y) > 2f) continue;
                     d.y = 0;
@@ -364,6 +403,7 @@ namespace Ruckus
             }
             if (tmask != throwMaskNv.Value) throwMaskNv.Value = tmask;
             UpdateInteractables(now);
+            UpdateKiosk(now);
         }
 
         public bool TryPickupThrowable(Brawler b, out byte kind)
@@ -438,6 +478,7 @@ namespace Ruckus
         public void OnKilled(Brawler victim, Brawler killer)
         {
             if (!IsServer) return;
+            if (victim.IsMob) { OnMobKilled(victim, killer); return; }
             float now = Now;
             victim.respawnAtNv.Value = now + GameConst.RespawnDelay(Mode);
             UpdateRow(victim, r => { r.deaths++; return r; });
@@ -446,8 +487,11 @@ namespace Ruckus
                                                 .Select(kv => kv.Key).ToList();
             foreach (var a in assists) UpdateRow(a, r => { r.assists++; return r; });
             byte streakCode = 0;
-            if (killer != null && killer != victim)
+            if (Mode == GameMode.NightWatch) { downsThisWave++; AnnounceKey(8, victim.DisplayName, 1); }
+            if (killer != null && killer != victim && !killer.IsMob)
             {
+                NoteKill(victim, killer, !firstBlood);
+                if (Mode == GameMode.SoulHarvest) AddScore(killer.Team, PlayerPoints);
                 UpdateRow(killer, r => { r.kills++; return r; });
                 if (Mode == GameMode.TeamDeathmatch)
                 {
@@ -474,7 +518,7 @@ namespace Ruckus
 
         void CheckWin()
         {
-            if (Phase != MatchPhase.Playing) return;
+            if (Phase != MatchPhase.Playing || Mode == GameMode.NightWatch) return;
             int limit = GameConst.KillLimit(Mode);
             if (Mode == GameMode.FreeForAll)
             {
@@ -483,11 +527,12 @@ namespace Ruckus
             else if (scoreANv.Value >= limit || scoreBNv.Value >= limit) EndMatch();
         }
 
-        void EndMatch()
+        void EndMatch(int forced = -2)
         {
             if (Phase != MatchPhase.Playing) return;
             int winner = -1;
-            if (Mode == GameMode.FreeForAll)
+            if (forced != -2) winner = forced;
+            else if (Mode == GameMode.FreeForAll)
             {
                 int best = -1, bestK = -1; bool tie = false;
                 foreach (var r in rows)
@@ -503,11 +548,12 @@ namespace Ruckus
                 else if (scoreBNv.Value > scoreANv.Value) winner = 1;
             }
             winnerNv.Value = winner;
+            AwardMedals(winner);
             // MVP: kills*3 + assists + damage/150 (+healing/150)
             int mvp = -1; float bestScore = -1;
             foreach (var r in rows)
             {
-                float sc = r.kills * 3 + r.assists + r.damage / 150f + r.healing / 150f - r.deaths * 0.5f;
+                float sc = r.kills * 3 + r.assists + r.slays * 0.6f + r.revives * 2.5f + r.damage / 150f + r.healing / 150f - r.deaths * 0.5f;
                 if (sc > bestScore) { bestScore = sc; mvp = r.slot; }
             }
             mvpSlotNv.Value = mvp;
@@ -520,7 +566,7 @@ namespace Ruckus
             }
         }
 
-        public void ForceEnd() { if (IsServer && Phase == MatchPhase.Playing) EndMatch(); }
+        public void ForceEnd() { if (IsServer && Phase == MatchPhase.Playing) EndMatch(Mode == GameMode.NightWatch ? GameConst.HordeTeam : -2); }
 
         delegate ScoreRow RowFn(ScoreRow r);
 
@@ -543,6 +589,7 @@ namespace Ruckus
 
         public void AddDamageStat(Brawler src, float amount)
         {
+            CountCombo(src);
             int s = src.slotNv.Value;
             dmgAcc.TryGetValue(s, out float v);
             v += amount;

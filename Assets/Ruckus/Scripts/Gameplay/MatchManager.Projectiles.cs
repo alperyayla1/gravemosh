@@ -97,9 +97,10 @@ namespace Ruckus
                 Vector3 impactPos = p.pos + step;
                 Brawler impactTarget = null;
                 bool hitSomething = false;
+                if (ShotHitsBarrel(p, step)) { done = true; hitSomething = true; }
 
                 // brawlers
-                foreach (var b in Brawler.All)
+                if (!done) foreach (var b in Brawler.All)
                 {
                     if (b == p.owner || !b.Targetable || p.hit.Contains(b)) continue;
                     bool ally = p.owner != null && Combat.IsAlly(p.owner, b);
@@ -139,6 +140,7 @@ namespace Ruckus
                     done = true;
                     hitSomething = true;
                     impactPos = hit.point + hit.normal * 0.05f;
+                    if (hit.collider.name == Arena.KioskBody && p.owner != null) HitKiosk(p.owner, p.dmg.amount);
                 }
                 if (!done)
                 {

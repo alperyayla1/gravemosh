@@ -101,7 +101,9 @@ namespace Ruckus
         }
 
         // ---------------------------------------------------------------- localized announcements
-        /// <summary>key: 0 player joined (arg = name), 1 fight start, 2 zone taken (arg = team), 3 zone neutral</summary>
+        /// <summary>key: 0 player joined (arg = name), 1 fight start, 2 zone taken (arg = team), 3 zone neutral,
+        /// 4 wave (arg = n/total), 5 wave clear (arg = stars), 6 boss, 7 encore, 8 down (name), 9 back up (name), 11 boss down (name),
+        /// 12 booth open (boost), 13 booth broken (team:boost), 14 the dead rage</summary>
         public void AnnounceKey(byte key, string arg, byte style)
         {
             if (!IsServer) return;
@@ -118,6 +120,23 @@ namespace Ruckus
                 case 0: text = Loc.S(a + " joined the match", a + " maça katıldı"); break;
                 case 1: text = Loc.S("LET THE MOSH BEGIN!", "KAPIŞMA BAŞLASIN!"); break;
                 case 2: int.TryParse(a, out int tm); text = Loc.S(TeamInfo.Name(tm) + " TOOK THE ZONE!", TeamInfo.Name(tm) + " BÖLGEYİ ALDI!"); break;
+                case 4: text = Loc.S("WAVE ", "DALGA ") + a; break;
+                case 5: text = Loc.S("WAVE CLEAR!  ", "DALGA TEMİZ!  ") + a + Loc.S("/4 STARS", "/4 YILDIZ"); break;
+                case 6: text = Loc.S("THE HEADLINER IS ON STAGE!", "SOLİST SAHNEDE!"); break;
+                case 7: text = Loc.S("ONE MORE SONG!", "BİR ŞARKI DAHA!"); break;
+                case 8: text = Loc.S(a + " IS DOWN!", a + " DÜŞTÜ!"); break;
+                case 9: text = Loc.S(a + " is back up", a + " ayağa kalktı"); break;
+                case 12: int.TryParse(a, out int bo); text = Loc.S("BOOTH OPEN: ", "KULÜBE AÇILDI: ") + BoostInfo.Name(bo); break;
+                case 13:
+                {
+                    var pa = a.Split(':');
+                    int.TryParse(pa[0], out int bt); int.TryParse(pa[pa.Length - 1], out int bb);
+                    text = (Mode == GameMode.NightWatch ? "" : TeamInfo.Name(bt) + ":  ") + BoostInfo.Name(bb) + "!";
+                    style = (byte)(Local != null && Local.Team == bt ? 5 : 0);
+                    break;
+                }
+                case 14: text = Loc.S("TIME'S UP: THE DEAD ARE RAGING!", "SÜRE DOLDU: ÖLÜLER ÖFKELENDİ!"); break;
+                case 11: text = Loc.S("THE HEADLINER IS DOWN!", "SOLİST İNDİ!"); break;
                 default: text = Loc.S("ZONE NEUTRAL", "BÖLGE NÖTR"); break;
             }
             GameUI.I?.Announce(text, style);

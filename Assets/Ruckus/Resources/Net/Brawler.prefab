@@ -203,3 +203,15 @@ MonoBehaviour:
     m_InternalValue: 18446744073709551615
   looksNv:
     m_InternalValue: 0
+  hpMulNv:
+    m_InternalValue: 1
+  reviveNv:
+    m_InternalValue: 0
+  buffNv:
+    m_InternalValue: 0
+  regenNv:
+    m_InternalValue: 1
+  itemNv:
+    m_InternalValue: 0
+  itemGaugeNv:
+    m_InternalValue: 0

@@ -283,7 +283,7 @@ namespace Ruckus
             var go = Instantiate(prefab);
             go.GetComponent<NetworkObject>().Spawn();
             var mm = go.GetComponent<MatchManager>();
-            mm.SetMode((GameMode)Mathf.Clamp(Settings.mode, 0, 2));
+            mm.SetMode((GameMode)Mathf.Clamp(Settings.mode, 0, 4));
             mm.SetBotFill(Settings.botFill);
             mm.SetBotDifficulty((BotDifficulty)Mathf.Clamp(Settings.botDifficulty, 0, 2));
         }
@@ -344,7 +344,11 @@ namespace Ruckus
             string lang = Arg("-lang", args);
             if (lang != null) Settings.lang = lang == "tr" ? 1 : 0;
             string mode = Arg("-mode", args);
-            if (mode != null && int.TryParse(mode, out int m)) Settings.mode = Mathf.Clamp(m, 0, 2);
+            if (mode != null && int.TryParse(mode, out int m)) Settings.mode = Mathf.Clamp(m, 0, 4);
+            string wave = Arg("-wave", args);
+            if (wave != null && int.TryParse(wave, out int wv)) MatchManager.StartWaveAt = Mathf.Max(1, wv);
+            string diff = Arg("-diff", args);
+            if (diff != null && int.TryParse(diff, out int df)) Settings.botDifficulty = Mathf.Clamp(df, 0, 2);
             string name = Arg("-name", args);
             if (name != null) Settings.playerName = name;
             autoplay = args.Contains("-autoplay");
@@ -403,8 +407,11 @@ namespace Ruckus
             MatchManager.I.StartMatch();
             yield return new WaitForSecondsRealtime(2f);
             Shot("03_countdown");
+            // the modes with the dead: also try changing hero before the fight starts
+            if (ModeInfo.HasHorde(MatchManager.I.Mode)) NetPlayer.LocalPlayer?.SwapHero((HeroId)((wantHero + 1) % GameConst.HeroCount));
             yield return new WaitForSecondsRealtime(3f);
-            for (int i = 0; i < 8; i++)
+            int shots = int.TryParse(Arg("-shotcount", Environment.GetCommandLineArgs()), out int sc) ? sc : 8;
+            for (int i = 0; i < shots && MatchManager.I != null && MatchManager.I.Phase != MatchPhase.Ended; i++)
             {
                 yield return new WaitForSecondsRealtime(4f);
                 Shot("04_match_" + i);

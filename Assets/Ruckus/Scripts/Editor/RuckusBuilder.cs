@@ -313,6 +313,24 @@ namespace Ruckus.EditorTools
             return p;
         }
 
+        static void SaveMobPrefabs(Material mat)
+        {
+            foreach (var h in new[] { "Roadie", "Diver", "Feedback", "Headliner" })
+            {
+                var p = SaveModelPrefab(Root + "/Models/Heroes/Hero_" + h + ".fbx", Root + "/Resources/Heroes/Hero_" + h + ".prefab", mat);
+                if (p != null) LogRig(p, h);
+            }
+        }
+
+        /// <summary>Only the zombie prefabs (leaves the scene and everything else alone), then a build.</summary>
+        public static void MobsAndBuild()
+        {
+            var hero = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Resources/Heroes/Hero_Tokmak.prefab");
+            SaveMobPrefabs(hero.GetComponentInChildren<Renderer>().sharedMaterial);
+            AssetDatabase.SaveAssets();
+            Build();
+        }
+
         static Prefabs SetupPrefabs(Mats m)
         {
             foreach (var h in new[] { "Tokmak", "Voltaj", "Siren" })
@@ -320,10 +338,12 @@ namespace Ruckus.EditorTools
                 var p = SaveModelPrefab(Root + "/Models/Heroes/Hero_" + h + ".fbx", Root + "/Resources/Heroes/Hero_" + h + ".prefab", m.hero);
                 if (p != null) LogRig(p, h);
             }
+            SaveMobPrefabs(m.hero);
             foreach (var a in new[] { "Acc_Horns", "Acc_TopHat", "Acc_Thorns", "Acc_Halo", "Acc_Coffin", "Acc_BatWings", "Acc_BoneWings" })
                 SaveModelPrefab(Root + "/Models/Cosmetics/" + a + ".fbx", Root + "/Resources/Cosmetics/" + a + ".prefab", m.hero);
             SaveModelPrefab(Root + "/Models/Props/Prop_Crate.fbx", Root + "/Resources/Props/Crate.prefab", m.prop);
             SaveModelPrefab(Root + "/Models/Props/Prop_Barrel.fbx", Root + "/Resources/Props/Barrel.prefab", m.prop);
+            SaveModelPrefab(Root + "/Models/Props/Prop_Kiosk.fbx", Root + "/Resources/Props/Kiosk.prefab", m.prop);
             SaveModelPrefab(Root + "/Models/Props/Pickup_Health.fbx", Root + "/Resources/Props/HealthKit.prefab", m.propGlow);
             SaveModelPrefab(Root + "/Models/Props/Pickup_Rage.fbx", Root + "/Resources/Props/RageCrystal.prefab", m.propGlow);
 

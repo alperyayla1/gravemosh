@@ -563,4 +563,5 @@ def main():
         export_fbx(os.path.join(MODELS, "Heroes", "Hero_%s.fbx" % name))
 
 
-main()
+if __name__ == "__main__":  # zombies.py buradan Rig ve yardimcilari alir
+    main()

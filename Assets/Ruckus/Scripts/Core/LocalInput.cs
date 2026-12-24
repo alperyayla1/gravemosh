@@ -10,7 +10,7 @@ namespace Ruckus
         public static float LookX, LookY;
         public static bool GameplayActive;
 
-        byte cLight, cSkill, cJump, cDash, cUlt, cInt;
+        byte cLight, cSkill, cJump, cDash, cUlt, cInt, cItem;
         readonly RaycastHit[] hits = new RaycastHit[16];
         BotBrain autoBrain;
         Brawler autoFor;
@@ -74,16 +74,22 @@ namespace Ruckus
                 bool sprintHeld = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
                 if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift)) cDash++;
                 if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.F)) cInt++;
+                if (Input.GetKeyDown(KeyCode.Q)) cItem++;
                 byte held = 0;
                 if (Input.GetMouseButton(0)) held |= BrawlInput.HeldLight;
                 if (Input.GetMouseButton(1)) held |= BrawlInput.HeldSkill;
                 if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) held |= BrawlInput.HeldDash;
                 if (spaceHeld) held |= BrawlInput.HeldJump;
                 if (sprintHeld) held |= BrawlInput.HeldSprint;
+                if (Input.GetKey(KeyCode.E) || Input.GetKey(KeyCode.F)) held |= BrawlInput.HeldInteract;
                 inp.held = held;
+
+                // 1 / 2 / 3: change hero (while down or respawning, in the countdown, between waves)
+                for (int i = 0; i < GameConst.HeroCount; i++)
+                    if (Input.GetKeyDown(KeyCode.Alpha1 + i) && (int)local.Hero != i) NetPlayer.LocalPlayer?.SwapHero((HeroId)i);
             }
             inp.light = cLight; inp.skill = cSkill; inp.jump = cJump; inp.dash = cDash;
-            inp.ult = cUlt; inp.interact = cInt;
+            inp.ult = cUlt; inp.interact = cInt; inp.item = cItem;
             inp.aim = ComputeAim(local, cam);
             Current = inp;
         }

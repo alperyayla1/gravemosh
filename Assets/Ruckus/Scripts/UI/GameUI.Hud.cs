@@ -23,6 +23,12 @@ namespace Ruckus
         RectTransform comboRoot;
         int comboCount;
         float comboLastAt = -9f, comboPop;
+        Image comboBadge;
+        // stamina ring beside the hero: only there while it is not full
+        RectTransform stRing;
+        Image stBack, stFill;
+        Text stNum;
+        float stAlpha;
         Color hitmarkerColor;
         float hintUntil;
         int lastCount = -1;
@@ -69,6 +75,8 @@ namespace Ruckus
             staminaBar = UIKit.MakeBar(pt, "stamina", new Vector2(0, 1), new Vector2(0, 1), new Vector2(164, -102), new Vector2(380, 18), UIKit.Yellow, false);
             for (int k = 1; k < 4; k++)
                 UIKit.Img(staminaBar.rt, "tick" + k, new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(380f * k * GameConst.EvadeCost / GameConst.MaxStamina, 0), new Vector2(3, 18), new Color(0, 0, 0, 0.7f), UIKit.White, false);
+
+            BuildItemHud(pt);
 
             // ---- bottom-center: abilities
             string[] keys = { Loc.S("LMB", "SOL"), Loc.S("RMB", "SAĞ"), "SHIFT", "E", "R" };
@@ -129,9 +137,15 @@ namespace Ruckus
             crossDot = UIKit.Img(crosshair, "dot", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(8, 8), Color.white, UIKit.Circle, false);
             var ring = UIKit.Img(crosshair, "ring", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(34, 34), new Color(1, 1, 1, 0.45f), UIKit.Ring, false);
             _ = ring;
-            comboRoot = UIKit.Box(hud, "combo", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0.5f), new Vector2(170, 90), new Vector2(220, 110));
-            comboNum = UIKit.Txt(comboRoot, "n", "", 64, UIKit.Yellow, TextAnchor.MiddleLeft, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 8), new Vector2(110, 80), FontStyle.Bold, true);
-            comboWord = UIKit.Txt(comboRoot, "w", Loc.S("COMBO", "KOMBO"), 24, Color.white, TextAnchor.MiddleLeft, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, -36), new Vector2(160, 30), FontStyle.Bold, true);
+            comboRoot = UIKit.Box(hud, "combo", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(330, 190), new Vector2(170, 170));
+            comboBadge = UIKit.Img(comboRoot, "pick", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(170, 170), Color.white, UIKit.Pick, false);
+            comboNum = UIKit.Txt(comboRoot, "n", "", 78, Color.white, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 22), new Vector2(170, 90), FontStyle.Bold, true);
+            comboWord = UIKit.Txt(comboRoot, "w", Loc.S("COMBO", "KOMBO"), 24, Color.white, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -26), new Vector2(160, 30), FontStyle.Bold, true);
+            stRing = UIKit.Box(world, "stRing", Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(74, 74));
+            stBack = UIKit.Img(stRing, "b", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(82, 82), new Color(0.12f, 0.07f, 0.2f, 0.75f), UIKit.Circle, false);
+            stFill = UIKit.Img(stRing, "f", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(74, 74), UIKit.Green, UIKit.Ring, false);
+            stFill.type = Image.Type.Filled; stFill.fillMethod = Image.FillMethod.Radial360; stFill.fillOrigin = 2; stFill.fillClockwise = true;
+            stNum = UIKit.Txt(stRing, "n", "", 28, Color.white, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(80, 40), FontStyle.Bold, true);
             comboNum.raycastTarget = comboWord.raycastTarget = false;
             hitmarker = UIKit.Box(hud, "hitmarker", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(60, 60));
             for (int i = 0; i < 4; i++)
@@ -159,6 +173,10 @@ namespace Ruckus
             deathTitle = UIKit.Txt(deathPanel, "t", Loc.S("KNOCKED OUT!", "NAKAVT!"), 96, UIKit.Red, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 120), new Vector2(1000, 120), FontStyle.Bold, true);
             deathSub = UIKit.Txt(deathPanel, "s", "", 32, Color.white, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 30), new Vector2(1000, 90), FontStyle.Bold, true);
 
+            BuildHordeHud();
+
+            BuildBoothMarker();
+
             // ---- KOTH world marker
             kothMarker = UIKit.Box(world, "kothMarker", new Vector2(0, 0), new Vector2(0, 0), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(60, 60));
             var dia = UIKit.Img(kothMarker, "dia", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(34, 34), Color.white, UIKit.RoundedSmall);
@@ -182,7 +200,7 @@ namespace Ruckus
             int sec = Mathf.CeilToInt(remain);
             timerText.text = (sec / 60) + ":" + (sec % 60).ToString("00");
             timerText.color = remain < 30f && phase == MatchPhase.Playing ? Color.Lerp(Color.white, UIKit.Red, Mathf.PingPong(Time.time * 2, 1)) : Color.white;
-            modeText.text = ModeInfo.Name(mode) + "  •  " + GameConst.KillLimit(mode) + (mode == GameMode.KingOfTheHill ? Loc.S(" POINTS", " PUAN") : Loc.S(" KILLS", " LEŞ"));
+            modeText.text = ModeInfo.Name(mode) + "  •  " + GameConst.KillLimit(mode) + (mode == GameMode.KingOfTheHill || mode == GameMode.SoulHarvest ? Loc.S(" POINTS", " PUAN") : Loc.S(" KILLS", " LEŞ"));
             if (ModeInfo.IsTeam(mode))
             {
                 scoreAText.text = mm.scoreANv.Value.ToString();
@@ -230,6 +248,7 @@ namespace Ruckus
             }
             else countdownText.text = "";
 
+            UpdateHordeHud(mm, local, now, dt);
             if (local == null) return;
             var def = local.Def;
             if (hudHero != local.Hero)
@@ -252,6 +271,8 @@ namespace Ruckus
             hpBar.fill.color = hpf > 0.5f ? UIKit.Green : hpf > 0.25f ? UIKit.Yellow : UIKit.Red;
             hpText.text = Mathf.CeilToInt(local.Hp) + " / " + Mathf.RoundToInt(local.MaxHp);
             staminaBar.Set(local.staminaNv.Value / GameConst.MaxStamina, dt);
+
+            UpdateItemHud(mm, local, dt);
 
             // abilities
             var cd = local.cdNv.Value;
@@ -290,7 +311,7 @@ namespace Ruckus
             bool dead = local.IsDead && phase == MatchPhase.Playing;
             deathPanel.gameObject.SetActive(dead);
             crosshair.gameObject.SetActive(!dead);
-            if (dead)
+            if (dead && mode != GameMode.NightWatch)
             {
                 var killer = MatchManager.FindBrawler(local.killerNv.Value);
                 float rem = Mathf.Max(0, local.respawnAtNv.Value - now);
@@ -310,9 +331,13 @@ namespace Ruckus
             float fade = Mathf.Clamp01((1.6f - sinceHit) / 0.4f);
             comboNum.text = showCombo ? comboCount.ToString() : "";
             comboWord.text = showCombo ? Loc.S("COMBO", "KOMBO") : "";
-            comboNum.color = new Color(UIKit.Yellow.r, UIKit.Yellow.g, UIKit.Yellow.b, fade);
-            comboWord.color = new Color(1, 1, 1, fade);
-            comboRoot.localScale = Vector3.one * (1f + comboPop * 0.35f);
+            comboNum.color = comboWord.color = new Color(1, 1, 1, fade);
+            Color hot = comboCount >= 20 ? new Color(1f, 0.25f, 0.3f) : comboCount >= 10 ? new Color(1f, 0.52f, 0.12f) : comboCount >= 5 ? new Color(1f, 0.78f, 0.12f) : new Color(0.36f, 0.82f, 0.26f);
+            hot.a = showCombo ? fade : 0f;
+            comboBadge.color = hot;
+            comboRoot.localScale = Vector3.one * ((comboCount >= 10 ? 1.12f : 1f) + comboPop * 0.4f);
+            comboRoot.localRotation = Quaternion.Euler(0, 0, -8f + comboPop * 14f * (comboCount % 2 == 0 ? 1f : -1f));
+            UpdateStaminaRing(local, dt);
 
             // hitmarker
             hitmarkerT = Mathf.Max(0, hitmarkerT - dt * 4f);
@@ -366,24 +391,28 @@ namespace Ruckus
             {
                 if (b == null) continue;
                 if (!plates.TryGetValue(b, out var p)) { p = MakePlate(); plates[b] = p; }
-                bool show = b != local && !b.IsDead && mm.Phase != MatchPhase.Ended;
                 bool enemy = local != null ? Combat.IsEnemy(local, b) : true;
+                // a fallen ally keeps a marker that can be seen from anywhere; the dead only show a bar once hurt
+                bool downed = b.IsDead && !b.IsMob && !enemy && mm.Mode == GameMode.NightWatch && mm.Phase == MatchPhase.Playing;
+                bool show = b != local && (!b.IsDead || downed) && mm.Phase != MatchPhase.Ended;
+                if (b.IsMob && (b.IsBoss || b.Hp >= b.MaxHp - 0.5f)) show = false;
                 if (show && b.Has(BFlags.Invisible) && enemy) show = false;
                 Vector3 wp = b.transform.position + Vector3.up * (b.Def.height + 0.55f);
                 Vector3 sp = cam.WorldToScreenPoint(wp);
                 float dist = Vector3.Distance(cam.transform.position, wp);
-                if (sp.z < 0.5f || dist > 45f) show = false;
+                if (sp.z < 0.5f || (dist > (b.IsMob ? 24f : 45f) && !downed)) show = false;
                 if (p.rt.gameObject.activeSelf != show) p.rt.gameObject.SetActive(show);
                 if (!show) continue;
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(world, sp, null, out var lp);
                 p.rt.anchoredPosition = lp + new Vector2(world.rect.width * 0.5f, world.rect.height * 0.5f);
-                float sc = Mathf.Clamp(14f / dist, 0.55f, 1.1f);
+                float sc = Mathf.Clamp(14f / dist, downed ? 0.9f : 0.55f, 1.1f) * (b.IsMob ? 0.62f : 1f);
                 p.rt.localScale = Vector3.one * sc;
                 Color c = FxManager.TeamColorFor(b);
-                p.name.text = b.DisplayName;
+                p.name.text = b.IsMob ? "" : downed ? Loc.S("DOWN: ", "DÜŞTÜ: ") + b.DisplayName : b.DisplayName;
                 p.name.color = Color.Lerp(c, Color.white, 0.35f);
-                p.bar.fill.color = enemy ? UIKit.Red : TeamInfo.Ally;
-                p.bar.Set(b.Hp / b.MaxHp, dt);
+                if (downed) p.name.color = UIKit.Yellow;
+                p.bar.fill.color = b.IsMob ? TeamInfo.Horde : downed ? UIKit.Yellow : enemy ? UIKit.Red : TeamInfo.Ally;
+                p.bar.Set(downed ? b.reviveNv.Value : b.Hp / b.MaxHp, dt);
                 p.ult.enabled = false;
                 // what is this hero doing right now: the ability's icon pops over the head (special: fills while charging)
                 var st = b.actNv.Value;
@@ -391,7 +420,8 @@ namespace Ruckus
                 string icon = null;
                 float fill = 1f;
                 var aid = (ActId)st.id;
-                if (aid == ActId.HeavyCharge) { icon = "R"; fill = Mathf.Clamp01(since / Mathf.Max(0.3f, b.Def.ult.charge)); }
+                if (b.IsMob || downed) { }
+                else if (aid == ActId.HeavyCharge) { icon = "R"; fill = Mathf.Clamp01(since / Mathf.Max(0.3f, b.Def.ult.charge)); }
                 else if (aid == ActId.CastR && since < 1.1f) icon = "R";
                 else if ((aid == ActId.ShootHeavy || aid == ActId.CastE || aid == ActId.JumpAttack) && since < 0.9f) icon = b.Def.skill.icon;
                 p.cast.enabled = p.castRing.enabled = icon != null;
@@ -403,7 +433,7 @@ namespace Ruckus
                     float pop = since < 0.12f ? Mathf.Lerp(1.5f, 1f, since / 0.12f) : 1f + (aid == ActId.HeavyCharge ? Mathf.Sin(Time.time * 16f) * 0.06f : 0f);
                     p.cast.rectTransform.localScale = Vector3.one * pop;
                 }
-                p.cg.alpha = Mathf.Clamp01((45f - dist) / 8f);
+                p.cg.alpha = downed ? 1f : Mathf.Clamp01((45f - dist) / 8f);
             }
             var dead = plates.Keys.Where(k => k == null || !Brawler.All.Contains(k)).ToList();
             foreach (var k in dead) { if (plates[k].rt) Destroy(plates[k].rt.gameObject); plates.Remove(k); }
@@ -420,7 +450,7 @@ namespace Ruckus
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(world, sp, null, out var lp);
                 d.text.rectTransform.anchoredPosition = lp + new Vector2(world.rect.width * 0.5f, world.rect.height * 0.5f) + d.drift * d.t;
                 float k = d.t / d.life;
-                float pop = d.t < 0.1f ? Mathf.Lerp(1.7f, 1f, d.t / 0.1f) : 1f;
+                float pop = d.t < 0.12f ? Mathf.Lerp(2.1f, 0.92f, d.t / 0.12f) : Mathf.Min(1f, 0.92f + (d.t - 0.12f) * 1.2f);
                 d.text.rectTransform.localScale = Vector3.one * pop;
                 var c = d.text.color; c.a = k > 0.6f ? 1f - (k - 0.6f) / 0.4f : 1f; d.text.color = c;
             }
@@ -443,6 +473,7 @@ namespace Ruckus
                 kothMarkerText.text = d > GameConst.KothRadius ? Loc.S("ZONE ", "BÖLGE ") + Mathf.RoundToInt(d) + "m" : Loc.S("IN THE ZONE", "BÖLGEDESİN");
             }
             kothMarker.gameObject.SetActive(koth);
+            UpdateBoothMarker(mm, cam, local);
         }
 
         Plate MakePlate()
@@ -488,6 +519,27 @@ namespace Ruckus
             d.life = 0.9f;
             d.drift = new Vector2(Random.Range(-40f, 40f), Random.Range(10f, 30f));
             d.text.transform.SetAsLastSibling();
+        }
+
+        void UpdateStaminaRing(Brawler local, float dt)
+        {
+            float st = local.staminaNv.Value / GameConst.MaxStamina;
+            bool on = st < 0.985f && !local.IsDead;
+            stAlpha = Mathf.MoveTowards(stAlpha, on ? 1f : 0f, dt * (on ? 8f : 2.5f));
+            var cam = CameraRig.I != null ? CameraRig.I.Cam : null;
+            bool show = stAlpha > 0.01f && cam != null;
+            if (stRing.gameObject.activeSelf != show) stRing.gameObject.SetActive(show);
+            if (!show) return;
+            Vector3 sp = cam.WorldToScreenPoint(local.Head + Vector3.up * 0.1f - cam.transform.right * 1.15f);
+            if (sp.z < 0.3f) return;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(world, sp, null, out var lp);
+            stRing.anchoredPosition = lp + new Vector2(world.rect.width * 0.5f, world.rect.height * 0.5f);
+            Color c = st < 0.25f ? new Color(1f, 0.3f, 0.25f) : st < 0.55f ? new Color(1f, 0.8f, 0.2f) : new Color(0.5f, 1f, 0.35f);
+            stFill.fillAmount = st;
+            stFill.color = new Color(c.r, c.g, c.b, stAlpha);
+            stBack.color = new Color(0.12f, 0.07f, 0.2f, 0.7f * stAlpha);
+            stNum.text = Mathf.RoundToInt(st * 100f).ToString();
+            stNum.color = new Color(c.r, c.g, c.b, stAlpha);
         }
 
         public void Hitmarker(bool crit, bool kill)

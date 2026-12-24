@@ -11,7 +11,7 @@ namespace Ruckus
     public static class UIKit
     {
         public static Font Font, TitleFont;
-        public static Sprite Rounded, RoundedSmall, Circle, Ring, White, VGrad, HGrad, Vignette, Slant;
+        public static Sprite Rounded, RoundedSmall, Circle, Ring, White, VGrad, HGrad, Vignette, Slant, Star;
         static readonly Dictionary<string, Sprite> texSprites = new Dictionary<string, Sprite>();
 
         // dark goth/rock palette: Pink = crimson accent, Cyan = bone white, Yellow = warm bone/gold
@@ -41,6 +41,7 @@ namespace Ruckus
             HGrad = MakeGrad(false);
             Vignette = MakeVignette(256);
             Slant = MakeSlant();
+            Star = MakeStar(96);
         }
 
         static Sprite MakeRounded(int size, int radius, float aa)
@@ -112,6 +113,27 @@ namespace Ruckus
             return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100);
         }
 
+        /// <summary>A five-pointed star with soft edges.</summary>
+        static Sprite MakeStar(int size)
+        {
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            float R = size * 0.48f, r = R * 0.42f, step = Mathf.PI / 5f;
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 p = new Vector2(x + 0.5f - size * 0.5f, y + 0.5f - size * 0.48f);
+                    // fold into one half point, then measure the distance to its edge
+                    float a = Mathf.Abs(Mathf.Repeat(Mathf.Atan2(p.x, p.y) + step, 2f * step) - step);
+                    Vector2 q = new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * p.magnitude;
+                    Vector2 tip = new Vector2(0, R), dent = new Vector2(Mathf.Sin(step), Mathf.Cos(step)) * r;
+                    Vector2 e = (dent - tip).normalized;
+                    float d = (q.x - tip.x) * e.y - (q.y - tip.y) * e.x;
+                    t.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(d / 1.5f + 0.5f)));
+                }
+            t.Apply();
+            return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100);
+        }
+
         static Sprite MakeSlant()
         {
             int w = 64, h = 64;
@@ -139,6 +161,7 @@ namespace Ruckus
         public static Sprite HeroFace(HeroId h) => TexSprite("Renders/Hero_" + h + "_Face");
         public static Sprite HeroFull(HeroId h) => TexSprite("Renders/Hero_" + h + "_Full");
         public static Sprite Icon(HeroId h, string slot) => TexSprite("Icons/Icon_" + h + "_" + slot);
+        public static Sprite Pick => TexSprite("UI/combo_pick");
         public static Sprite Glyph(string name) => TexSprite("Glyphs/" + name);
 
         /// <summary>Calls enter/exit when the pointer moves over the element (makes it a raycast target).</summary>
@@ -435,6 +458,24 @@ namespace Ruckus
                 case 10: // a combo ran out: no more lock / juggle on this target for now
                     if (srcLocal || tgtLocal) ui?.DamageNumber(target.Head + Vector3.up * 0.5f, Loc.S("COMBO BREAK", "KOMBO BİTTİ"), new Color(0.75f, 0.85f, 1f), tgtLocal ? 30 : 24);
                     return;
+                case 11: // the boss's stance gave way
+                    ui?.DamageNumber(point, Loc.S("STANCE BROKEN!", "DENGESİ BOZULDU!"), UIKit.Yellow, 48);
+                    CameraRig.I?.Shake(0.25f);
+                    return;
+                case 12: // thrown into a wall
+                    ui?.DamageNumber(point, Loc.S("WALL SLAM!", "DUVARA ÇAKTI!"), new Color(1f, 0.62f, 0.2f), srcLocal || tgtLocal ? 46 : 30);
+                    return;
+                case 13:
+                    ui?.DamageNumber(point, Loc.S("BOXED!", "KUTULANDI!"), new Color(1f, 0.75f, 0.35f), srcLocal || tgtLocal ? 40 : 28);
+                    if (tgtLocal) ui?.Announce(Loc.S("A CRATE ON YOUR HEAD: NO ATTACKS", "KAFANDA KUTU VAR: SALDIRAMAZSIN"), 7, new Color(1f, 0.75f, 0.35f));
+                    return;
+                case 14:
+                    ui?.DamageNumber(point, Loc.S("STUCK!", "YAPIŞTI!"), new Color(1f, 0.5f, 0.8f), srcLocal || tgtLocal ? 40 : 28);
+                    if (tgtLocal) ui?.Announce(Loc.S("STUCK IN SLIME: ROLL TO DODGE", "BALÇIĞA YAPIŞTIN: YUVARLANIP SAVUŞTUR"), 7, new Color(1f, 0.5f, 0.8f));
+                    return;
+                case 15:
+                    ui?.DamageNumber(point, Loc.S("POISONED!", "ZEHİRLENDİ!"), new Color(0.5f, 1f, 0.45f), srcLocal || tgtLocal ? 40 : 28);
+                    return;
                 case 9: // knocked out of a special charge
                     ui?.DamageNumber(point, Loc.S("INTERRUPTED!", "KESİLDİ!"), new Color(1f, 0.45f, 0.4f), srcLocal || tgtLocal ? 36 : 28);
                     return;
@@ -444,14 +485,20 @@ namespace Ruckus
             {
                 Vector3 dir = src != null ? (target.Chest - src.Chest) : Vector3.up;
                 FxManager.Play(fx, point, dir, 0, src);
-                if (target.visual != null) target.visual.Flash(crit ? new Color(0.95f, 0.85f, 0.6f) : Color.white, crit ? 1f : 0.8f);
+                if (target.visual != null) {
+                    bool big = crit || fx == FxId.HitBig || kind == HitKind.Heavy || kind == HitKind.Ult;
+                    target.visual.Flash(new Color(1f, 0.5f, 0.08f), big ? 1.15f : 0.95f);
+                    if (fx == FxId.ZapHit && amount > 1f) target.visual.Zap(kind == HitKind.Ult ? 0.8f : 0.55f);
+                }
             }
             int n = Mathf.RoundToInt(amount);
             if (srcLocal && !tgtLocal)
             {
-                Color c = blocked ? new Color(0.75f, 0.72f, 0.66f) : crit ? UIKit.Yellow : Color.white;
-                int size = blocked ? 24 : crit ? 44 : kind == HitKind.Heavy || kind == HitKind.Ult ? 38 : 32;
+                // the harder the hit, the hotter and bigger the number
+                Color c = blocked ? new Color(0.75f, 0.72f, 0.66f) : n >= 150 ? new Color(1f, 0.36f, 0.14f) : crit || n >= 85 ? new Color(1f, 0.82f, 0.18f) : Color.white;
+                int size = blocked ? 24 : n >= 150 ? 66 : crit || n >= 85 ? 54 : 42;
                 if (n > 0) ui?.DamageNumber(point, crit ? n + "!" : n.ToString(), c, size);
+                if (crit && n > 0) ui?.DamageNumber(point + Vector3.up * 0.55f, Loc.S("CRITICAL!", "KRİTİK!"), new Color(1f, 0.55f, 0.12f), 40);
                 ui?.Hitmarker(crit, target.IsDead);
                 if (!blocked) CameraRig.I?.Shake(kind == HitKind.Heavy || kind == HitKind.Ult ? 0.2f : 0.11f);
             }

@@ -85,6 +85,18 @@ namespace Ruckus
             profileNv.Value = badge;
         }
 
+        /// <summary>Owner: ask to change hero in the middle of a match (MatchManager decides if now is a good time).</summary>
+        public void SwapHero(HeroId h)
+        {
+            if (IsOwner && IsSpawned) SwapHeroRpc((byte)h, Profile.LooksFor((int)h));
+        }
+
+        [Rpc(SendTo.Server)]
+        void SwapHeroRpc(byte h, ushort looks)
+        {
+            if (h < GameConst.HeroCount) MatchManager.I?.TrySwapHero(MatchManager.FindByController(OwnerClientId), h, looks);
+        }
+
         public void SetTeam(int t) => SetTeamRpc((byte)Mathf.Clamp(t, 0, 1));
         public void SetReady(bool r) => SetReadyRpc(r);
 

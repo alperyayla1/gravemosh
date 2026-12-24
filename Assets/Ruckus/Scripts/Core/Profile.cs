@@ -28,6 +28,8 @@ namespace Ruckus
         public int matches, wins, losses, draws, kills, deaths, assists, mvps, winStreak, bestWinStreak;
         public long damage, healing;
         public int title;
+        // the dead: kills, nights survived, most stars in one night
+        public int slays, nights, nightWins, bestStars;
         public HeroRecord[] heroes = new HeroRecord[0];
         public List<MatchRecord> recent = new List<MatchRecord>();
     }
@@ -38,6 +40,7 @@ namespace Ruckus
         public bool valid;
         public int xp, rpDelta, oldRp, newRp, oldLevel, newLevel, masteryLevelUp;
         public bool rankUp, rankDown;
+        public bool night; // Night Watch: experience only, no league points
     }
 
     /// <summary>Local player profile: level, league (RP), lifetime stats, per-hero mastery, last matches, titles, equipped looks.</summary>
@@ -94,6 +97,8 @@ namespace Ruckus
             new Title { name = new LStr("Crypt Keeper", "Mahzen Bekçisi"), unlocked = p => p.level >= 10, how = new LStr("Reach level 10", "10. seviyeye ulaş") },
             new Title { name = new LStr("Stage Tyrant", "Sahne Zorbası"), unlocked = p => Tier(Mathf.Max(p.rp, p.peakRp)) >= 4, how = new LStr("Reach Gold", "Altın'a ulaş") },
             new Title { name = new LStr("Crimson Sovereign", "Kızıl Hükümdar"), unlocked = p => Tier(Mathf.Max(p.rp, p.peakRp)) >= TopTier, how = new LStr("Reach Crimson Crown", "Kızıl Taç'a ulaş") },
+            new Title { name = new LStr("Gravedigger", "Mezar Kazıcı"), unlocked = p => p.slays >= 250, how = new LStr("Put down 250 zombies", "250 zombi indir") },
+            new Title { name = new LStr("Night Watchman", "Gece Bekçisi"), unlocked = p => p.nightWins >= 3, how = new LStr("Survive 3 nights", "3 geceyi atlat") },
         };
         public static string TitleName => Titles[Mathf.Clamp(P.title, 0, Titles.Length - 1)].name;
 
@@ -141,6 +146,35 @@ namespace Ruckus
         }
 
         // ---------------------------------------------------------------- recording
+        /// <summary>Night Watch: played with your friends against the dead, so it moves the level and the mastery, not the league.</summary>
+        public static MatchReward RecordNight(ScoreRow me, bool won, bool mvp, int stars)
+        {
+            Ensure();
+            var rw = new MatchReward { valid = true, night = true, oldRp = P.rp, newRp = P.rp, oldLevel = P.level };
+            int xp = 40 + me.slays * 3 + me.revives * 15 + stars * 10 + (won ? 120 : 0) + (mvp ? 40 : 0) + MedalInfo.Count(me.medals) * 15;
+            P.nights++;
+            if (won) P.nightWins++;
+            P.bestStars = Mathf.Max(P.bestStars, stars);
+            P.slays += me.slays;
+            P.damage += me.damage; P.healing += me.healing;
+            if (mvp) P.mvps++;
+            GainXp(ref rw, Hero(me.hero), xp);
+            Save();
+            Debug.Log($"[Ruckus] profile: night won={won} stars={stars} xp+{xp} lvl {P.level}");
+            return rw;
+        }
+
+        static void GainXp(ref MatchReward rw, HeroRecord hr, int xp)
+        {
+            int oldMastery = MasteryLevel(hr.masteryXp);
+            hr.masteryXp += xp;
+            rw.masteryLevelUp = MasteryLevel(hr.masteryXp) > oldMastery ? MasteryLevel(hr.masteryXp) : 0;
+            P.xp += xp;
+            while (P.xp >= XpToNext(P.level)) { P.xp -= XpToNext(P.level); P.level++; }
+            rw.xp = xp;
+            rw.newLevel = P.level;
+        }
+
         public static MatchReward Record(ScoreRow me, int result, bool mvp, bool vsBots, BotDifficulty diff, int teamKills, int enemyKills)
         {
             Ensure();
@@ -148,6 +182,7 @@ namespace Ruckus
             // XP: show up, fight, win
             int xp = 100 + me.kills * 20 + me.assists * 10 + (result > 0 ? 100 : result == 0 ? 40 : 0) + (mvp ? 50 : 0);
             xp += Mathf.Min(60, (me.damage + me.healing) / 50);
+            xp += me.slays * 3 + MedalInfo.Count(me.medals) * 15;
             // league points: win/loss with a performance nudge; bots give less (more on hard)
             float scale = vsBots ? (diff == BotDifficulty.Easy ? 0.5f : diff == BotDifficulty.Hard ? 1.3f : 1f) : 1f;
             int rp = result > 0 ? 25 : result < 0 ? -18 : 3;
@@ -168,21 +203,15 @@ namespace Ruckus
             else { P.winStreak = 0; if (result < 0) P.losses++; else P.draws++; }
             P.kills += me.kills; P.deaths += me.deaths; P.assists += me.assists;
             P.damage += me.damage; P.healing += me.healing;
+            P.slays += me.slays;
             if (mvp) P.mvps++;
 
             var hr = Hero(me.hero);
-            int oldMastery = MasteryLevel(hr.masteryXp);
             hr.matches++; if (result > 0) hr.wins++;
             hr.kills += me.kills; hr.deaths += me.deaths; hr.assists += me.assists;
             hr.damage += me.damage; hr.healing += me.healing;
             if (mvp) hr.mvps++;
-            hr.masteryXp += xp;
-            rw.masteryLevelUp = MasteryLevel(hr.masteryXp) > oldMastery ? MasteryLevel(hr.masteryXp) : 0;
-
-            P.xp += xp;
-            while (P.xp >= XpToNext(P.level)) { P.xp -= XpToNext(P.level); P.level++; }
-            rw.xp = xp;
-            rw.newLevel = P.level;
+            GainXp(ref rw, hr, xp);
 
             P.recent.Insert(0, new MatchRecord
             {

@@ -6,7 +6,7 @@ namespace Ruckus.EditorTools
     /// <summary>Import rules: Blender FBX (1 unit = 1 m, no materials/animation), crisp UI textures, FX textures clamped.</summary>
     public class RuckusImport : AssetPostprocessor
     {
-        public override uint GetVersion() => 5;
+        public override uint GetVersion() => 6;
 
         void OnPreprocessModel()
         {
@@ -50,7 +50,7 @@ namespace Ruckus.EditorTools
             ti.sRGBTexture = true;
             bool ui = path.Contains("/Resources/UI/") || path.Contains("/Resources/Icons/") || path.Contains("/Resources/Glyphs/") || path.Contains("/Resources/Renders/");
             bool fx = path.Contains("/Resources/FX/");
-            ti.wrapMode = path.Contains("tex_grunge") ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+            ti.wrapMode = path.Contains("/FX/tex_") ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
             ti.mipmapEnabled = !ui;
             ti.textureCompression = ui ? TextureImporterCompression.Uncompressed : TextureImporterCompression.CompressedHQ;
             ti.filterMode = FilterMode.Bilinear;

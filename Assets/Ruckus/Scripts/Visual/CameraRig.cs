@@ -13,7 +13,7 @@ namespace Ruckus
 
         float yaw, pitch = 12f;
         /// <summary>The view looks this much further down than the aim.</summary>
-        const float ViewTilt = 9f;
+        const float ViewTilt = 11f;
         static readonly Vector3 Shoulder = new Vector3(0.6f, 0.55f, 0);
         float pitchDrop;
 
@@ -21,14 +21,18 @@ namespace Ruckus
         float CamRoom(float viewPitch, float d)
         {
             Quaternion r = Quaternion.Euler(viewPitch, yaw, 0);
-            Vector3 off = r * Shoulder + r * Vector3.back * d;
-            if (Physics.SphereCast(pivot, 0.25f, off.normalized, out var h, off.magnitude, Layers.EnvMask, QueryTriggerInteraction.Ignore))
-            {
-                // distance along the back direction that fits
-                float frac = Mathf.Clamp01((h.distance - 0.2f) / off.magnitude);
-                return Mathf.Max(0.6f, d * frac);
-            }
+            if (Physics.SphereCast(pivot + ShoulderOffset(r), 0.22f, r * Vector3.back, out var h, d, Layers.EnvMask, QueryTriggerInteraction.Ignore))
+                return Mathf.Max(0.2f, h.distance - 0.08f);
             return d;
+        }
+
+        /// <summary>The over-the-shoulder shift, cut short when a wall is right beside the hero (it used to push the view into the wall).</summary>
+        Vector3 ShoulderOffset(Quaternion r)
+        {
+            Vector3 off = r * Shoulder;
+            float m = off.magnitude;
+            if (Physics.SphereCast(pivot, 0.22f, off / m, out var h, m, Layers.EnvMask, QueryTriggerInteraction.Ignore)) off *= Mathf.Clamp01((h.distance - 0.04f) / m);
+            return off;
         }
         float dist = 7f, curDist = 7f;
         Vector3 pivot;
@@ -39,6 +43,8 @@ namespace Ruckus
 
         // showcase framing (lobby)
         public static bool ShowcaseActive;
+        /// <summary>True while a wall squeezes the camera up against the local hero.</summary>
+        public static bool Tight;
 
         bool wasShowcase;
         public static Vector3 ShowcasePos, ShowcaseLook;
@@ -66,7 +72,7 @@ namespace Ruckus
             {
                 // ---------------------------------------------------- follow
                 yaw += LocalInput.LookX;
-                pitch = Mathf.Clamp(pitch + LocalInput.LookY, -40f, 65f);
+                pitch = Mathf.Clamp(pitch + LocalInput.LookY, -22f, 65f);
                 if (!float.IsNaN(steerYaw))
                 {
                     yaw = Mathf.LerpAngle(yaw, steerYaw, dt * 3f);
@@ -93,7 +99,7 @@ namespace Ruckus
                 if (focus != local) dist += 2f;
                 // under arches and balconies the high view would bump into them and jam up against your back:
                 // drop the view lower (smoothly) until it has room, and only pull in if even that is blocked
-                float viewPitch = Mathf.Clamp(pitch + ViewTilt, -30f, 72f);
+                float viewPitch = Mathf.Clamp(pitch + ViewTilt, -8f, 72f);
                 int need = 4;
                 for (int k = 0; k < 4; k++)
                 {
@@ -101,11 +107,12 @@ namespace Ruckus
                 }
                 pitchDrop = Mathf.Lerp(pitchDrop, Mathf.Min(need, 3) * 9f, 1f - Mathf.Exp(-dt * 6f));
                 Quaternion rot = Quaternion.Euler(viewPitch - pitchDrop, yaw, 0);
-                Vector3 shoulder = rot * Shoulder;
+                Vector3 shoulder = ShoulderOffset(rot);
                 Vector3 back = rot * Vector3.back;
                 float want = CamRoom(viewPitch - pitchDrop, dist);
                 curDist = want < curDist ? want : Mathf.Lerp(curDist, want, 1f - Mathf.Exp(-dt * 6f));
                 desiredPos = pivot + shoulder + back * curDist;
+                Tight = focus == local && curDist < 2.6f;
                 // keep above ground
                 if (Physics.Raycast(desiredPos + Vector3.up * 2f, Vector3.down, out var g, 2.6f, Layers.EnvMask, QueryTriggerInteraction.Ignore))
                     desiredPos.y = Mathf.Max(desiredPos.y, g.point.y + 0.35f);

@@ -7,9 +7,10 @@ namespace Ruckus
 {
     public partial class GameUI
     {
-        class SbRow { public RectTransform rt; public Image bg, face, team; public Text name, hero, k, d, a, dmg, heal; }
+        class SbRow { public RectTransform rt; public Image bg, face, team; public Text name, hero, k, d, a, z, dmg, heal; }
         readonly List<SbRow> sbRows = new List<SbRow>();
         Text sbTitle, sbTeamA, sbTeamB;
+        readonly Text[] sbHeads = new Text[7];
         RectTransform sbBox;
         float sbRefresh;
 
@@ -23,10 +24,10 @@ namespace Ruckus
             scoreboard = UIKit.Fill(root, "Scoreboard");
             sbBox = (RectTransform)UIKit.Img(scoreboard, "box", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 10), new Vector2(1240, 660), UIKit.Dark2, UIKit.Rounded).transform;
             sbTitle = UIKit.Txt(sbBox, "title", Loc.S("SCOREBOARD", "SKOR TABLOSU"), 40, Color.white, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -18), new Vector2(700, 50), FontStyle.Bold, true);
-            string[] heads = { Loc.S("PLAYER", "OYUNCU"), Loc.S("KILLS", "LEŞ"), Loc.S("DEATHS", "ÖLÜM"), Loc.S("ASSISTS", "ASİST"), Loc.S("DAMAGE", "HASAR"), Loc.S("HEALING", "İYİLEŞTİRME") };
-            float[] xs = { 90, 640, 740, 840, 950, 1090 };
+            string[] heads = { Loc.S("PLAYER", "OYUNCU"), Loc.S("KILLS", "LEŞ"), Loc.S("DEATHS", "ÖLÜM"), Loc.S("ASSISTS", "ASİST"), Loc.S("ZOMBIES", "ZOMBİ"), Loc.S("DAMAGE", "HASAR"), Loc.S("HEALING", "İYİLEŞTİRME") };
+            float[] xs = { 90, 600, 695, 790, 885, 985, 1110 };
             for (int i = 0; i < heads.Length; i++)
-                UIKit.Txt(sbBox, "h" + i, heads[i], 18, UIKit.TextDim, i == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, new Vector2(0, 1), new Vector2(i == 0 ? 0 : 0.5f, 0.5f),
+                sbHeads[i] = UIKit.Txt(sbBox, "h" + i, heads[i], 18, UIKit.TextDim, i == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, new Vector2(0, 1), new Vector2(i == 0 ? 0 : 0.5f, 0.5f),
                           new Vector2(xs[i], -88), new Vector2(i == 0 ? 300 : 130, 26), FontStyle.Bold);
             sbTeamA = UIKit.Txt(sbBox, "ta", "", 22, TeamInfo.A, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 0.5f), new Vector2(30, -120), new Vector2(600, 28), FontStyle.Bold);
             sbTeamB = UIKit.Txt(sbBox, "tb", "", 22, TeamInfo.B, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 0.5f), new Vector2(30, -390), new Vector2(600, 28), FontStyle.Bold);
@@ -42,7 +43,7 @@ namespace Ruckus
                 r.name = UIKit.Txt(r.rt, "name", "", 22, Color.white, TextAnchor.MiddleLeft, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(68, 8), new Vector2(420, 28), FontStyle.Bold);
                 r.hero = UIKit.Txt(r.rt, "hero", "", 15, UIKit.TextDim, TextAnchor.MiddleLeft, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(68, -13), new Vector2(420, 20));
                 Text Col(string n, float x) => UIKit.Txt(r.rt, n, "", 24, Color.white, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x - 24, 0), new Vector2(130, 40), FontStyle.Bold);
-                r.k = Col("k", 640); r.d = Col("d", 740); r.a = Col("a", 840); r.dmg = Col("dmg", 950); r.heal = Col("heal", 1090);
+                r.k = Col("k", 600); r.d = Col("d", 695); r.a = Col("a", 790); r.z = Col("z", 885); r.dmg = Col("dmg", 985); r.heal = Col("heal", 1110);
                 sbRows.Add(r);
             }
         }
@@ -62,10 +63,18 @@ namespace Ruckus
             else ordered = rows.OrderByDescending(r => r.kills).ThenBy(r => r.deaths).ToList();
             sbTitle.text = ModeInfo.Name(mode) + (team ? "   " + mm.scoreANv.Value + " - " + mm.scoreBNv.Value : "");
             sbTeamA.gameObject.SetActive(team);
-            sbTeamB.gameObject.SetActive(team);
             int countA = ordered.Count(r => r.team == 0);
+            bool night = mode == GameMode.NightWatch, horde = ModeInfo.HasHorde(mode);
+            sbTeamB.gameObject.SetActive(team && countA < ordered.Count);
+            if (night)
+            {
+                ordered = rows.OrderByDescending(r => r.slays).ThenBy(r => r.deaths).ToList();
+                sbTitle.text = ModeInfo.Name(mode) + "   " + Loc.S("WAVE ", "DALGA ") + mm.waveNv.Value + "/" + mm.wavesNv.Value;
+            }
+            sbHeads[1].text = night ? Loc.S("REVIVES", "KALDIRMA") : Loc.S("KILLS", "LEŞ");
+            sbHeads[4].text = horde ? Loc.S("ZOMBIES", "ZOMBİ") : "";
             float y = -140;
-            if (team) { sbTeamA.text = Loc.S("CRIMSON  •  ", "KIZIL  •  ") + mm.scoreANv.Value; sbTeamA.rectTransform.anchoredPosition = new Vector2(30, -124); y = -142; }
+            if (team) { sbTeamA.text = night ? Loc.S("STARS  •  ", "YILDIZ  •  ") + mm.starsNv.Value + "/" + mm.wavesNv.Value * 4 : Loc.S("CRIMSON  •  ", "KIZIL  •  ") + mm.scoreANv.Value; sbTeamA.rectTransform.anchoredPosition = new Vector2(30, -124); y = -142; }
             for (int i = 0; i < sbRows.Count; i++)
             {
                 var row = sbRows[i];
@@ -90,13 +99,15 @@ namespace Ruckus
                 row.hero.text = def.name + (r.bot ? "  •  BOT" : "");
                 row.team.color = team ? TeamInfo.Of(r.team) : TeamInfo.FfaColor(r.team);
                 row.bg.color = me ? new Color(0.35f, 0.28f, 0.05f, 0.8f) : new Color(0.07f, 0.06f, 0.065f, 0.88f);
-                row.k.text = r.kills.ToString();
+                row.k.text = (night ? r.revives : r.kills).ToString();
+                row.z.text = horde ? r.slays.ToString() : "";
                 row.d.text = r.deaths.ToString();
                 row.a.text = r.assists.ToString();
                 row.dmg.text = r.damage.ToString();
                 row.heal.text = r.healing.ToString();
                 bool isMvp = mm.Phase == MatchPhase.Ended && r.slot == mm.mvpSlotNv.Value;
                 if (isMvp) row.hero.text += "  •  MVP";
+                if (r.medals != 0) row.hero.text += "   <color=#ffc54a>" + MedalInfo.Text(r.medals) + "</color>";
             }
             float h = -y + 30;
             sbBox.sizeDelta = new Vector2(1240, Mathf.Max(300, h));
@@ -137,8 +148,10 @@ namespace Ruckus
                 if (w < 0) { endTitle.text = Loc.S("DRAW", "BERABERE"); endTitle.color = Color.white; }
                 else if (won) { endTitle.text = Loc.S("VICTORY!", "ZAFER!"); endTitle.color = UIKit.Yellow; }
                 else { endTitle.text = Loc.S("DEFEAT", "YENİLGİ"); endTitle.color = UIKit.Red; }
+                if (NightEnd(mm)) { }
                 endGlow.color = won ? new Color(1, 0.8f, 0.2f, 0.3f) : w < 0 ? new Color(1, 1, 1, 0.12f) : new Color(1, 0.1f, 0.15f, 0.25f);
-                if (team) endSub.text = TeamInfo.Name(0) + " " + mm.scoreANv.Value + "  -  " + mm.scoreBNv.Value + " " + TeamInfo.Name(1);
+                if (mm.Mode == GameMode.NightWatch) { }
+                else if (team) endSub.text = TeamInfo.Name(0) + " " + mm.scoreANv.Value + "  -  " + mm.scoreBNv.Value + " " + TeamInfo.Name(1);
                 else
                 {
                     ScoreRow best = default; bool any = false;
@@ -162,7 +175,7 @@ namespace Ruckus
                 if (mvpRow.HasValue)
                 {
                     var r = mvpRow.Value;
-                    mvpStats.text = HeroDB.Get(r.hero).name + "\n" + r.kills + " / " + r.deaths + " / " + r.assists + "   •   " + r.damage + Loc.S(" damage", " hasar");
+                    mvpStats.text = HeroDB.Get(r.hero).name + "\n" + r.kills + " / " + r.deaths + " / " + r.assists + "   •   " + r.damage + Loc.S(" damage", " hasar") + (r.slays > 0 ? "\n" + r.slays + Loc.S(" zombies", " zombi") : "");
                 }
             }
             float t = Time.time;

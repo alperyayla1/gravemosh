@@ -24,6 +24,7 @@ namespace Ruckus
         /// <summary>Set once its hit is out: LMB goes straight into the string from here (a combo link).</summary>
         public bool lightCancel;
         public bool cancelable = true; // can be cancelled by rolls/abilities
+        public bool plow;              // runs people over instead of stopping at them
         public float hitAt = -1f;      // light attacks: after this, A/S/D cuts the recovery
         public float speed = 1f;
         public Vector3 dir;
@@ -37,7 +38,7 @@ namespace Ruckus
     }
 
     [RequireComponent(typeof(CharacterController))]
-    public class Brawler : NetworkBehaviour
+    public partial class Brawler : NetworkBehaviour
     {
         public static readonly List<Brawler> All = new List<Brawler>();
 
@@ -57,6 +58,10 @@ namespace Ruckus
         public NetworkVariable<byte> stacksNv = new NetworkVariable<byte>();
         public NetworkVariable<ulong> killerNv = new NetworkVariable<ulong>(ulong.MaxValue);
         public NetworkVariable<ushort> looksNv = new NetworkVariable<ushort>();
+        /// <summary>The dead scale with the wave, the difficulty and the size of the band.</summary>
+        public NetworkVariable<float> hpMulNv = new NetworkVariable<float>(1f);
+        /// <summary>Down in Night Watch: how far an ally has got pulling this one back up (0..1).</summary>
+        public NetworkVariable<float> reviveNv = new NetworkVariable<float>();
 
         // ------------------------------------------------------------ accessors
         public HeroDef Def => HeroDB.Get(heroNv.Value);
@@ -64,7 +69,9 @@ namespace Ruckus
         public int Team => teamNv.Value;
         public bool IsBot => controllerNv.Value == GameConst.BotController;
         public bool IsDead => Has(BFlags.Dead);
-        public float MaxHp => Def.maxHp;
+        public float MaxHp => Def.maxHp * hpMulNv.Value;
+        public bool IsMob => HeroDB.IsMob(heroNv.Value);
+        public bool IsBoss => IsMob && Def.boss;
         public float Hp => hpNv.Value;
         public float Radius => Def.radius;
         public string DisplayName => nameNv.Value.ToString();
@@ -80,6 +87,7 @@ namespace Ruckus
         BrawlInput prev;
         [NonSerialized] public HeroKit kit;
         [NonSerialized] public BotBrain bot;
+        [NonSerialized] public MobBrain mob;
         [NonSerialized] public CharacterController cc;
         [NonSerialized] public HeroVisual visual;
         NetworkTransform ntf;
@@ -120,13 +128,18 @@ namespace Ruckus
         bool airDown;
         int juggleHits, comboLocks;
         float airDownSince, quickOpenerUntil;
+        // a thrown body is a weapon: it slams into walls (and bounces back for more) and bowls over whoever it hits
+        Brawler thrower;
+        bool wallHit;
+        readonly HashSet<Brawler> bowled = new HashSet<Brawler>();
+        public const float WallDamage = 45f, BowlDamage = 35f;
         public const int MaxComboLocks = 3, MaxJuggleHits = 3;
         public readonly Dictionary<Brawler, float> recentAttackers = new Dictionary<Brawler, float>();
         float flagsDirtyCheck;
 
         public bool Hard => Now < stunUntil || Now < knockUntil || Now < getupUntil || grabber != null || Has(BFlags.Frozen);
         public bool Invulnerable => Now < invulnUntil || (cur != null && cur.invuln);
-        public bool SuperArmor => cur != null && (cur.superArmor || cur.unstoppable);
+        public bool SuperArmor => (cur != null && (cur.superArmor || cur.unstoppable)) || (kit != null && kit.Unstaggerable);
         public bool Invisible => Now < invisUntil;
         public bool CcImmune => Now < ccImmuneUntil;
         public bool Sprinting => sprinting;
@@ -152,7 +165,8 @@ namespace Ruckus
                 hpNv.Value = MaxHp;
                 staminaNv.Value = GameConst.MaxStamina;
                 cdNv.Value = new Cooldowns { skillTotal = Def.skill.cooldown, ultTotal = Def.ult.cooldown };
-                if (IsBot) bot = new BotBrain(this);
+                if (IsMob) mob = new MobBrain(this);
+                else if (IsBot) bot = new BotBrain(this);
             }
             else
             {
@@ -189,8 +203,9 @@ namespace Ruckus
         {
             if (!IsSpawned || !IsServer) return;
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
-            if (IsDead) return;
-            if (bot != null && IsBot) bot.Tick(dt);
+            if (IsDead) { FallDead(dt); return; }
+            if (mob != null) mob.Tick(dt);
+            else if (bot != null && IsBot) bot.Tick(dt);
             ServerTick(dt);
         }
 
@@ -199,8 +214,16 @@ namespace Ruckus
             float now = Now;
             var inp = input;
             bool pLight = inp.light != prev.light, pSkill = inp.skill != prev.skill, pJump = inp.jump != prev.jump, pDash = inp.dash != prev.dash;
-            bool pUlt = inp.ult != prev.ult, pInt = inp.interact != prev.interact;
+            bool pUlt = inp.ult != prev.ult, pInt = inp.interact != prev.interact, pItem = inp.item != prev.item;
             prev = inp;
+            if (now < boxedUntil)
+            {
+                // a crate over your head: you can walk, jump and roll, but not attack
+                pLight = pSkill = pUlt = pItem = false;
+                inp.held &= unchecked((byte)~(BrawlInput.HeldLight | BrawlInput.HeldSkill));
+                input = inp;
+                lightBufferUntil = 0;
+            }
 
             bool frozen = Has(BFlags.Frozen);
             bool hitStop = now < hitStopUntil;
@@ -209,9 +232,7 @@ namespace Ruckus
             if (now >= staminaRegenAt && staminaNv.Value < GameConst.MaxStamina)
                 staminaNv.Value = Mathf.Min(GameConst.MaxStamina, staminaNv.Value + 32f * dt);
             staggerAcc = Mathf.Max(0, staggerAcc - dt * 0.9f);
-            // out of combat regen; sprinting pauses it, like in the original
-            if (now - lastDamagedAt > 7f && hpNv.Value < MaxHp && !sprinting)
-                Heal(null, MaxHp * 0.015f * dt, false);
+            TickStatus(dt, now);
 
             kit?.Tick(dt);
 
@@ -258,7 +279,8 @@ namespace Ruckus
                         cds.skillReady = now + cdt; cds.skillTotal = cdt; cdNv.Value = cds;
                     }
                 }
-                else if (pInt && free)
+                else if (pItem && free && carryNv.Value == 0 && UseItem()) { }
+                else if (pInt && free && MatchManager.DownedNear(this) == null)
                 {
                     if (carryNv.Value != 0) ThrowCarried(true);
                     else if (MatchManager.I != null && MatchManager.I.TryPickupThrowable(this, out byte kind))
@@ -348,7 +370,7 @@ namespace Ruckus
                 // jump (everyone can jump again in the air); cancels basic attacks.
                 // Jumping out of a roll is a dash-jump: the roll's speed carries on through the air.
                 bool dashJump = pJump && cur != null && cur.isDash && actT >= 0.05f && grounded;
-                if (pJump && jumpsLeft > 0 && (cur == null || dashJump || (cur.cancelable && !cur.isAbility)))
+                if (pJump && jumpsLeft > 0 && now >= stuckUntil && (cur == null || dashJump || (cur.cancelable && !cur.isAbility)))
                 {
                     if (dashJump)
                     {
@@ -369,7 +391,14 @@ namespace Ruckus
             if (transform.position.y < -12f)
             {
                 var mm = MatchManager.I;
-                if (mm != null) Kill(null);
+                // nobody could reach a body down there, so in Night Watch you are put back instead
+                if (mm != null && mm.Mode == GameMode.NightWatch && !IsMob)
+                {
+                    Arena.TeamSpawn(0, slotNv.Value, out var sp, out var sr);
+                    vy = 0;
+                    TeleportTo(sp, sr);
+                }
+                else if (mm != null) Kill(null);
             }
             SyncFlags();
         }
@@ -514,14 +543,20 @@ namespace Ruckus
             vy += GameConst.Gravity * dt;
             if (vy < -40f) vy = -40f;
 
+            // a lunge that ran into something is over; slime holds you where you are (a roll still dodges, on the spot)
+            if (lungeStopped) actionVel = Vector3.zero;
+            if (now < stuckUntil) planarVel = momentum = knock = actionVel = Vector3.zero;
             Vector3 delta = (planarVel + momentum + knock + actionVel) * dt + Vector3.up * vy * dt;
+            bool lunging = cur != null && !cur.isDash && !cur.plow && actionVel.sqrMagnitude > 0.25f;
             actionVel = Vector3.zero;
             if (cc.enabled)
             {
                 var col = cc.Move(delta);
+                if (lunging && (col & CollisionFlags.Sides) != 0) { lungeStopped = true; planarVel = Vector3.zero; }
                 grounded = cc.isGrounded || (col & CollisionFlags.Below) != 0;
                 if ((col & CollisionFlags.Above) != 0 && vy > 0) vy = 0;
             }
+            if (airDown) FlyingBody();
             if (grounded)
             {
                 if (!wasGrounded && airTime > 0.35f) Fx(FxId.Land, transform.position, Vector3.up);
@@ -589,6 +624,8 @@ namespace Ruckus
             actT = 0;
             evIdx = 0;
             hitThisAct.Clear();
+            propsThisAct.Clear();
+            lungeStopped = false;
             a.events.Sort((x, y) => x.Key.CompareTo(y.Key));
             if (a.faceAim)
             {
@@ -664,12 +701,13 @@ namespace Ruckus
             StartAct(a);
         }
 
-        public void Explode(Vector3 p, float radius, float dmg)
+        public void Explode(Vector3 p, float radius, float dmg, float knock = 12f, float launch = 7f)
         {
             Fx(FxId.Explosion, p, Vector3.up, radius);
+            HitProps((q, r) => Combat.Flat(q - p).magnitude - r <= radius && Mathf.Abs(q.y - p.y) < 3f, dmg, true);
             foreach (var t in new List<Brawler>(Combat.Radius(this, p, radius)))
             {
-                var d = DamageInfo.Make(dmg, HitKind.Explosion, 12, 0.6f, true, 7f, FxId.HitBig);
+                var d = DamageInfo.Make(dmg, HitKind.Explosion, knock, 0.6f, true, launch, FxId.HitBig);
                 d.dirOverride = Combat.FlatDir(p, t.transform.position, t.transform.forward);
                 t.ReceiveHit(this, d, t.Chest);
             }
@@ -680,12 +718,14 @@ namespace Ruckus
         public int Melee(float range, float halfAngle, DamageInfo dmg, Vector3? originOverride = null)
         {
             Vector3 origin = originOverride ?? transform.position;
-            var list = new List<Brawler>(Combat.Cone(this, origin, Forward, range, halfAngle));
+            Vector3 fwd = Forward;
+            var list = new List<Brawler>(Combat.Cone(this, origin, fwd, range, halfAngle));
+            HitProps((p, r) => { Vector3 d = Combat.Flat(p - origin); return d.magnitude - r <= range && (d.magnitude < r + 0.35f || Vector3.Angle(fwd, d) <= halfAngle + 10f) && Mathf.Abs(p.y - origin.y) < 2f; }, dmg.amount);
             int n = 0;
             var myAct = cur;
             foreach (var t in list)
             {
-                if (hitThisAct.Contains(t)) continue;
+                if (hitThisAct.Contains(t) || Walled(t)) continue;
                 hitThisAct.Add(t);
                 // both swinging into each other at the same moment: the weapons clash, nobody gets hurt
                 if (myAct != null && myAct.isLight && TryClash(t)) return -1;
@@ -699,6 +739,7 @@ namespace Ruckus
         bool TryClash(Brawler t)
         {
             var o = t.cur;
+            if (IsMob || t.IsMob) return false; // a crowd would clash with every swing
             if (o == null || !o.isLight || o.hitAt <= 0 || t.Invulnerable) return false;
             // their hit is about to come out (within 0.12 s) and they face us
             if (t.actT < o.hitAt - 0.12f || t.actT >= o.hitAt) return false;
@@ -727,6 +768,7 @@ namespace Ruckus
         public int AreaHit(Vector3 center, float radius, DamageInfo dmg, bool once = true)
         {
             var list = new List<Brawler>(Combat.Radius(this, center, radius));
+            HitProps((p, r) => Combat.Flat(p - center).magnitude - r <= radius && Mathf.Abs(p.y - center.y) < 2.5f, dmg.amount);
             int n = 0;
             foreach (var t in list)
             {
@@ -783,14 +825,18 @@ namespace Ruckus
             bool crit = false;
             if (src != null && src.kit != null) amount = src.kit.ModifyOutgoing(this, d, amount, ref crit);
             if (kit != null) amount = kit.ModifyIncoming(src, d, amount);
+            amount = StatusDamage(src, d, amount, ref crit);
             amount *= 1f - Def.armor;
             if (downedHit) amount *= d.downedMul;
 
             hpNv.Value = Mathf.Max(0, hpNv.Value - amount);
             lastDamagedAt = now;
+            regenGauge = 0f;
+            BreakInvisible();
             if (src != null && src != this)
             {
                 recentAttackers[src] = now;
+                src.GainItem(amount, false);
                 MatchManager.I?.AddDamageStat(src, amount);
             }
             if (d.counter) crit = true;
@@ -800,11 +846,15 @@ namespace Ruckus
             if (src != null && d.hitStop > 0)
             {
                 src.hitStopUntil = now + d.hitStop;
-                hitStopUntil = now + d.hitStop;
+                if (!IsBoss) hitStopUntil = now + d.hitStop; // a whole band hitting him would freeze him for good
             }
 
             if (hpNv.Value <= 0f)
             {
+                // the last hit carries the body
+                thrower = src; bowled.Clear();
+                deadVel = dir * Mathf.Clamp(d.knock * (IsBoss ? 0.2f : 0.9f), 1.5f, 13f);
+                deadVy = IsBoss ? 0f : Mathf.Max(d.launch * 0.9f, grounded ? 2.5f : vy);
                 Kill(src);
                 return true;
             }
@@ -817,17 +867,17 @@ namespace Ruckus
                     carryNv.Value = 0;
                 }
                 if (d.slowTime > 0) ApplySlow(d.slowMul, d.slowTime);
-                if (!SuperArmor)
+                if (!SuperArmor && !IsBoss)
                 {
                     // like the original: every chain hit stuns a little, the last one throws
                     if (juggle) Juggle(dir * d.knock, d.launch);
-                    else if (d.knockdown) Knockdown(dir * d.knock, d.launch);
+                    else if (d.knockdown) { thrower = src; wallHit = false; bowled.Clear(); Knockdown(dir * d.knock, d.launch); }
                     else if (d.stun > 0)
                     {
                         // an opener locks them for its follow-up, but one combo gets only a few of those:
                         // past that the hit just staggers and they can roll out
                         bool lockIt = d.lockStun;
-                        if (lockIt)
+                        if (lockIt && !IsMob)
                         {
                             if (now > stunUntil + 0.25f && now > lockUntil) comboLocks = 0;
                             if (++comboLocks > MaxComboLocks)
@@ -908,6 +958,21 @@ namespace Ruckus
             SetAnim(ActId.Stun, time);
         }
 
+        /// <summary>The boss's stance gives way: whatever he was doing stops and he stands there dazed.</summary>
+        public void BreakStance(float time)
+        {
+            if (cur != null) StopAct(false);
+            float now = Now;
+            stunUntil = now + time;
+            planarVel = Vector3.zero;
+            var cd = cdNv.Value;
+            cd.ultReady = Mathf.Max(cd.ultReady, now + time + 6f);
+            cdNv.Value = cd;
+            SetAnim(ActId.Stun, time);
+            Fx(FxId.GuardBreak, Chest, Forward);
+            MatchManager.I?.HitText(this, 0, Head + Vector3.up * 0.3f, 11, null);
+        }
+
         public void Knockdown(Vector3 kb, float launch)
         {
             if (HardCc(1.0f) <= 0.5f)
@@ -950,6 +1015,51 @@ namespace Ruckus
                 // juggle limit: nothing more lands until they are up again
                 invulnUntil = Mathf.Max(invulnUntil, getupUntil + 0.25f);
                 MatchManager.I?.HitText(this, 0, Head + Vector3.up * 0.3f, 10, null);
+            }
+        }
+
+        /// <summary>Server, every step of a throw: hitting a wall hurts and bounces them back towards the thrower,
+        /// hitting others knocks those over too.</summary>
+        void FlyingBody()
+        {
+            Vector3 k = new Vector3(knock.x, 0, knock.z);
+            float sp = k.magnitude;
+            if (sp < 4.5f || IsDead) return;
+            Vector3 dir = k / sp;
+            if (!wallHit && Physics.SphereCast(Chest - dir * 0.2f, 0.25f, dir, out var h, Radius + 0.45f, Layers.EnvMask, QueryTriggerInteraction.Ignore) && Mathf.Abs(h.normal.y) < 0.5f)
+            {
+                wallHit = true;
+                Vector3 back = Vector3.Reflect(dir, h.normal); back.y = 0;
+                Fx(FxId.WallSplat, h.point, h.normal, sp);
+                MatchManager.I?.HitText(this, 0, Head + Vector3.up * 0.4f, 12, thrower);
+                // counts as one more hit of the juggle: they pop up again, right in front of the attacker
+                if (thrower != null) ReceiveHit(thrower, DamageInfo.Make(WallDamage, HitKind.Explosion, 0, 0, false, 5.5f, FxId.HitSpark).Stop(0f).Dir(back), Chest);
+                knock = back * sp * 0.4f;
+                return;
+            }
+            Bowl(dir, sp);
+        }
+
+        void Bowl(Vector3 dir, float speed)
+        {
+            if (thrower == null || !thrower.IsSpawned) return;
+            List<Brawler> hit = null;
+            foreach (var e in All)
+            {
+                if (e == this || e == thrower || !e.Targetable || e.airDown || e.Hard || bowled.Contains(e) || !Combat.IsEnemy(thrower, e)) continue;
+                Vector3 d = e.transform.position - transform.position;
+                if (Mathf.Abs(d.y) > 1.7f) continue;
+                d.y = 0;
+                if (d.magnitude > Radius + e.Radius + 0.35f || Vector3.Dot(d.normalized, dir) < -0.2f) continue;
+                (hit ??= new List<Brawler>()).Add(e);
+            }
+            if (hit == null) return;
+            foreach (var e in hit)
+            {
+                bowled.Add(e);
+                // each body in the chain carries less, so one throw topples a handful, not the whole yard
+                float k = speed * 0.62f;
+                e.ReceiveHit(thrower, DamageInfo.Make(BowlDamage, HitKind.Explosion, k, 0.35f, e.IsMob, 4.5f, FxId.HitBig).Stop(0f).Dir(dir), e.Chest);
             }
         }
 
@@ -1006,18 +1116,64 @@ namespace Ruckus
             flagsNv.Value = (ushort)BFlags.Dead;
             killerNv.Value = killer != null ? killer.NetworkObjectId : ulong.MaxValue;
             SetAnim(ActId.Death, 2f);
-            Fx(FxId.Death, Chest, Vector3.up);
+            Fx(IsMob ? FxId.MobDeath : FxId.Death, Chest, Vector3.up, IsBoss ? 1f : 0f);
             cc.enabled = false;
             MatchManager.I?.OnKilled(this, killer);
         }
 
-        public void Respawn(Vector3 pos, Quaternion rot)
+        Vector3 deadVel;
+        float deadVy;
+
+        /// <summary>A body keeps flying from the last hit and comes to rest on the floor (never hanging in the air).</summary>
+        void FallDead(float dt)
         {
+            if (deadVel.sqrMagnitude < 0.01f && deadVy == 0f) return;
+            Vector3 p = transform.position;
+            Vector3 step = deadVel * dt;
+            if (step.sqrMagnitude > 1e-6f)
+            {
+                if (Physics.SphereCast(p + Vector3.up * 0.7f, 0.3f, step.normalized, out _, step.magnitude + 0.1f, Layers.EnvMask, QueryTriggerInteraction.Ignore)) deadVel = Vector3.zero;
+                else p += step;
+            }
+            deadVel = Vector3.MoveTowards(deadVel, Vector3.zero, 14f * dt);
+            deadVy = Mathf.Max(deadVy + GameConst.Gravity * dt, -30f);
+            float dy = deadVy * dt;
+            if (deadVy <= 0f && Physics.Raycast(p + Vector3.up * 0.6f, Vector3.down, out var hit, 0.6f - dy, Layers.EnvMask, QueryTriggerInteraction.Ignore))
+            {
+                p.y = hit.point.y;
+                deadVy = deadVel.sqrMagnitude > 0.01f ? -0.01f : 0f;
+            }
+            else p.y += dy;
+            if (p.y < -12f) { p.y = -12f; deadVel = Vector3.zero; deadVy = 0f; }
+            transform.position = p;
+            float sp = deadVel.magnitude;
+            if (sp > 4f) Bowl(deadVel / sp, sp);
+        }
+
+        /// <summary>Server: become another hero in the middle of a match (health carries over as a share).</summary>
+        public void SwapHero(byte hero, ushort looks)
+        {
+            if (!IsServer || hero >= GameConst.HeroCount) return;
+            float share = MaxHp > 0 ? hpNv.Value / MaxHp : 1f;
+            if (cur != null) StopAct(true);
+            heroNv.Value = hero;
+            looksNv.Value = looks;
+            kit = HeroKit.Create(Hero, this);
+            hpNv.Value = IsDead ? 0f : Mathf.Max(1f, share * MaxHp);
+            cdNv.Value = new Cooldowns { skillTotal = Def.skill.cooldown, ultTotal = Def.ult.cooldown };
+            combo = 0; comboResetAt = lightBufferUntil = lightReadyAt = 0;
+            if (!IsDead) Fx(FxId.Respawn, transform.position, Vector3.up);
+        }
+
+        public void Respawn(Vector3 pos, Quaternion rot, float hpShare = 1f)
+        {
+            reviveNv.Value = 0f;
+            deadVel = Vector3.zero; deadVy = 0f;
             cc.enabled = false;
             transform.SetPositionAndRotation(pos, rot);
             if (ntf != null) ntf.Teleport(pos, rot, transform.localScale);
             cc.enabled = true;
-            hpNv.Value = MaxHp;
+            hpNv.Value = MaxHp * hpShare;
             staminaNv.Value = GameConst.MaxStamina;
             flagsNv.Value = 0;
             knock = planarVel = Vector3.zero;
@@ -1035,6 +1191,7 @@ namespace Ruckus
             invulnUntil = Now + GameConst.SpawnShield;
             invulnUntilSpawn = invulnUntil;
             recentAttackers.Clear();
+            ClearStatus();
             kit?.OnRespawn();
             SetAnim(ActId.Spawn, 0.6f);
             Fx(FxId.Respawn, pos, Vector3.up);

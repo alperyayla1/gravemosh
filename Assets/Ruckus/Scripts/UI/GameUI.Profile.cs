@@ -426,7 +426,8 @@ namespace Ruckus
             bool mvp = mm.mvpSlotNv.Value == row.slot;
             int mineScore = row.team == 0 ? mm.scoreANv.Value : mm.scoreBNv.Value;
             int theirs = row.team == 0 ? mm.scoreBNv.Value : mm.scoreANv.Value;
-            lastReward = Profile.Record(row, result, mvp, bots, mm.BotDiff, mineScore, theirs);
+            lastReward = mm.Mode == GameMode.NightWatch ? Profile.RecordNight(row, result > 0, mvp, mm.starsNv.Value)
+                                                        : Profile.Record(row, result, mvp, bots, mm.BotDiff, mineScore, theirs);
             profileDirty = lockerDirty = true;
             ShowReward();
             OnLooksChanged();
@@ -440,7 +441,7 @@ namespace Ruckus
             if (!rw.valid) { endReward.text = ""; endRankUp.text = ""; return; }
             endEmblem.sprite = RankSprite(Profile.Tier(rw.newRp));
             string rp = (rw.rpDelta > 0 ? "<color=#3dff8a>+" : rw.rpDelta < 0 ? "<color=#ff3b4a>" : "<color=#c8c0b0>+") + rw.rpDelta + " RP</color>";
-            endReward.text = "+" + rw.xp + " XP     " + rp + "     " + Profile.RankName(rw.newRp);
+            endReward.text = rw.night ? "+" + rw.xp + " XP" : "+" + rw.xp + " XP     " + rp + "     " + Profile.RankName(rw.newRp);
             string up = "";
             if (rw.rankUp) up = Loc.S("RANK UP!  ", "RÜTBE ATLADIN!  ") + Profile.RankName(rw.newRp);
             else if (rw.rankDown) up = Loc.S("Demoted to ", "Düştün: ") + Profile.RankName(rw.newRp);

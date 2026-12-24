@@ -21,24 +21,26 @@ namespace Ruckus
         TrailRenderer trailR, trailL;
         GameObject carried;
         byte carriedKind;
-        GameObject stunStars;
+        GameObject stunStars, headBox;
         Light chargeLight;
 
         Vector3 lastPos;
         Vector3 vel;
         byte lastSeq = 255;
         float actStartLocal;
-        float flash;
+        float flash, zapUntil;
         Color flashColor = Color.white;
         float fade = 1f;
         float deadTime;
         HeroId builtFor = (HeroId)255;
         ushort builtLooks;
+        Vector3 modelScale = Vector3.one;
 
         static readonly int idFlash = Shader.PropertyToID("_FlashAmount");
         static readonly int idFlashColor = Shader.PropertyToID("_FlashColor");
         static readonly int idFade = Shader.PropertyToID("_Fade");
         static readonly int idTeamRim = Shader.PropertyToID("_TeamRim");
+        static readonly int idAmbient = Shader.PropertyToID("_AmbientStrength");
 
         public static HeroVisual Create(Brawler b)
         {
@@ -64,7 +66,9 @@ namespace Ruckus
             if (model != null) Destroy(model);
             rends.Clear();
             model = SpawnModel(b.Hero, transform);
-            model.transform.localScale *= BodyScale;
+            // no two of the dead are quite the same size
+            model.transform.localScale *= BodyScale * (b.IsMob && !b.IsBoss ? 0.94f + 0.14f * Mathf.Repeat(b.NetworkObjectId * 0.618f, 1f) : 1f);
+            modelScale = model.transform.localScale;
             Cosmetics.Apply(model, b.Hero, looks);
             anim = new HeroAnimator(model.transform, b.Hero);
             foreach (var r in model.GetComponentsInChildren<Renderer>()) rends.Add(r);
@@ -82,7 +86,7 @@ namespace Ruckus
 
             if (trailR != null) Destroy(trailR.gameObject);
             if (trailL != null) Destroy(trailL.gameObject);
-            if (!b.Def.ranged)
+            if (!b.Def.ranged && (!b.IsMob || b.IsBoss))
             {
                 trailR = MakeTrail(sockWeapon);
                 trailL = MakeTrail(sockWeaponL);
@@ -147,13 +151,17 @@ namespace Ruckus
         public void Flash(Color c, float amount)
         {
             flashColor = c;
+            if (b.IsBoss) amount *= 0.35f; // hit by everyone at once, he would be white all the time
             flash = Mathf.Max(flash, amount);
         }
+
+        /// <summary>Struck by lightning: the whole body blinks as a yellow and white silhouette for a moment.</summary>
+        public void Zap(float time) => zapUntil = Mathf.Max(zapUntil, Time.time + (b.IsBoss ? time * 0.4f : time));
 
         void LateUpdate()
         {
             if (b == null) { Destroy(gameObject); return; }
-            if (builtFor != b.Hero) Rebuild();
+            if (builtFor != b.Hero || builtLooks != b.looksNv.Value) Rebuild();
             float dt = Time.deltaTime;
             float now = MatchManager.Now;
 
@@ -202,11 +210,24 @@ namespace Ruckus
                 }
             }
 
+            if (b.IsMob) UpdateMobBody();
             UpdateLook(dt);
             UpdateTrails();
             UpdateCarry();
             UpdateStatus(dt);
             UpdateTelegraph();
+        }
+
+        /// <summary>The dead climb out of the floor, sink back into it, and Feedback swells before he goes off.</summary>
+        void UpdateMobBody()
+        {
+            float y = 0f;
+            if (st.act == ActId.Spawn) y = -(1f - Mathf.SmoothStep(0f, 1f, st.t * 1.1f)) * b.Def.height * 1.1f;
+            else if (b.IsDead) y = -Mathf.Max(0f, deadTime - (b.IsBoss ? 2.8f : 1.5f)) * 0.7f;
+            model.transform.localPosition = new Vector3(0, y, 0);
+            bool fuse = b.Hero == HeroId.Feedback && !b.IsDead && st.act == ActId.CastE;
+            model.transform.localScale = modelScale * (fuse ? 1f + 0.16f * st.t + Mathf.Sin(st.elapsed * (18f + 30f * st.t)) * 0.035f : 1f);
+            if (fuse) Flash(new Color(1f, 0.85f, 0.3f), 0.25f + 0.5f * Mathf.Abs(Mathf.Sin(st.elapsed * (10f + 14f * st.t))));
         }
 
         void UpdateTelegraph()
@@ -225,7 +246,7 @@ namespace Ruckus
             var def = b.Def;
             float p = Mathf.Clamp01((MatchManager.Now - b.actNv.Value.start) / Mathf.Max(0.3f, def.ult.charge));
             // drummer: lunges ~4.5 m and slams; guitarist: blast around him; slugger: the ball flies, so just a glow
-            float R = b.Hero == HeroId.Tokmak ? 3.8f : b.Hero == HeroId.Voltaj ? 5.2f : 1.4f;
+            float R = b.IsMob ? def.ult.range : b.Hero == HeroId.Tokmak ? 3.8f : b.Hero == HeroId.Voltaj ? 5.2f : 1.4f;
             Vector3 at = new Vector3(0, 0.08f, b.Hero == HeroId.Tokmak ? 4.6f : 0f);
             teleEdge.transform.localPosition = at;
             teleFill.transform.localPosition = at + Vector3.up * 0.01f;
@@ -254,24 +275,50 @@ namespace Ruckus
             if (b.IsDead)
             {
                 deadTime += dt;
-                if (deadTime > 1.8f) targetFade = 0f;
+                if (deadTime > (b.IsBoss ? 3.3f : 1.8f)) targetFade = 0f;
             }
             else deadTime = 0;
-            if (b.Has(BFlags.Invuln) && !b.IsDead && Mathf.Repeat(Time.time * 8f, 1f) < 0.3f && b.actNv.Value.Id == ActId.Spawn) targetFade = 0.6f;
+            if (b.Has(BFlags.Invuln) && !b.IsDead && !b.IsMob && Mathf.Repeat(Time.time * 8f, 1f) < 0.3f && b.actNv.Value.Id == ActId.Spawn) targetFade = 0.6f;
+            // back against a wall the camera sits right behind the hero: let the player see through him
+            if (isLocal && !b.IsDead && CameraRig.Tight) targetFade = Mathf.Min(targetFade, 0.4f);
             fade = Mathf.MoveTowards(fade, targetFade, dt * 3f);
             bool show = fade > 0.01f;
             if (model.activeSelf != show) model.SetActive(show);
 
-            flash = Mathf.MoveTowards(flash, 0, dt * 7f);
+            flash = Mathf.MoveTowards(flash, 0, dt * 5f);
             float charge = b.Has(BFlags.Charging) ? 0.18f + Mathf.Sin(Time.time * 18f) * 0.1f : 0f;
             Color fc = flash > charge ? flashColor : b.Def.color;
             float fa = Mathf.Max(flash, charge);
+            // like in the original: a hit burns orange for a moment, then the body stays yellow for as long as the stun holds
+            if (!b.IsDead)
+            {
+                Color hold = Color.clear;
+                float amt = 0f;
+                if (b.Has(BFlags.Stunned)) { hold = new Color(1f, 0.86f, 0.16f); amt = 0.5f + Mathf.Sin(Time.time * 20f) * 0.06f; }
+                else if (b.Is(Buff.Stuck)) { hold = new Color(1f, 0.4f, 0.72f); amt = 0.45f; }
+                else if (b.Is(Buff.Poisoned)) { hold = new Color(0.35f, 1f, 0.35f); amt = 0.22f + Mathf.Sin(Time.time * 5f) * 0.12f; }
+                else if (b.Is(Buff.Super)) { hold = new Color(1f, 0.55f, 0.15f); amt = 0.3f + Mathf.Sin(Time.time * 12f) * 0.12f; }
+                if (amt > fa) { fa = amt; fc = hold; }
+            }
+            if (Time.time < zapUntil && !b.IsDead)
+            {
+                bool on = Mathf.Repeat(Time.time * 14f, 1f) < 0.6f;
+                fc = on ? new Color(1f, 0.85f, 0.12f) : new Color(0.2f, 0.16f, 0.5f);
+                fa = on ? 0.92f : 0.75f;
+            }
             if (b.Has(BFlags.Frozen) && MatchManager.I != null && MatchManager.I.Phase == MatchPhase.Countdown) fa = Mathf.Max(fa, 0.05f);
 
             Color team = FxManager.TeamColorFor(b);
             Color rim = team;
             rim.a = isLocal ? 0.25f : 0.55f;
-            if (b.Has(BFlags.SuperArmor)) { rim = new Color(1f, 0.6f, 0.15f, 1f); }
+            if (b.IsMob)
+            {
+                rim = TeamInfo.Horde;
+                rim.a = b.IsBoss ? 0.4f : 0.3f;
+                if (b.IsBoss && b.Hp < b.MaxHp * 0.45f || MatchManager.I != null && MatchManager.I.rageNv.Value) rim = Color.Lerp(rim, new Color(1f, 0.15f, 0.1f, 0.95f), 0.6f + 0.4f * Mathf.Sin(Time.time * 6f));
+            }
+            else if (b.Has(BFlags.SuperArmor)) { rim = new Color(1f, 0.6f, 0.15f, 1f); }
+            if (b.Is(Buff.Guard)) rim = new Color(0.4f, 0.75f, 1f, 1f);
             if (b.Has(BFlags.Hasted)) { rim = Color.Lerp(rim, new Color(1f, 0.9f, 0.3f, 0.9f), 0.5f); }
             if (b.Has(BFlags.UltActive))
             {
@@ -284,11 +331,13 @@ namespace Ruckus
             mpb.SetColor(idFlashColor, fc);
             mpb.SetFloat(idFade, fade);
             mpb.SetColor(idTeamRim, rim);
+            // dead skin has to read as skin in the darkest corner, not just as an outline
+            if (b.IsMob) mpb.SetFloat(idAmbient, b.IsBoss ? 2.6f : 2.2f);
             foreach (var r in rends) if (r != null) r.SetPropertyBlock(mpb);
 
             if (ringMat != null)
             {
-                bool ringOn = !b.IsDead && fade > 0.5f && MatchManager.I != null && MatchManager.I.Phase != MatchPhase.Lobby;
+                bool ringOn = !b.IsDead && (!b.IsMob || b.IsBoss) && fade > 0.5f && MatchManager.I != null && MatchManager.I.Phase != MatchPhase.Lobby;
                 if (ring.activeSelf != ringOn) ring.SetActive(ringOn);
                 ringMat.SetColor("_TintColor", team * (isLocal ? 1.1f : 0.8f));
                 ring.transform.localPosition = new Vector3(0, 0.06f, 0);
@@ -353,6 +402,20 @@ namespace Ruckus
                     var cam = CameraRig.I != null ? CameraRig.I.transform : null;
                     if (cam != null) foreach (Transform s in stunStars.transform) s.rotation = Quaternion.LookRotation(cam.forward) * Quaternion.Euler(90, 0, 0);
                 }
+            }
+            bool boxed = b.Is(Buff.Boxed) && !b.IsDead;
+            if (boxed && headBox == null)
+            {
+                var prefab = Resources.Load<GameObject>("Props/Crate");
+                headBox = prefab != null ? Instantiate(prefab, transform) : new GameObject("box");
+                foreach (var c in headBox.GetComponentsInChildren<Collider>()) Destroy(c);
+                headBox.transform.localScale = Vector3.one * (0.42f * b.Def.height);
+            }
+            if (headBox != null)
+            {
+                headBox.SetActive(boxed);
+                headBox.transform.localPosition = Vector3.up * (b.Def.height * 0.56f + Mathf.Abs(Mathf.Sin(Time.time * 9f)) * 0.05f);
+                headBox.transform.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 7f) * 12f, Mathf.Sin(Time.time * 9f) * 4f);
             }
             bool charging = b.Has(BFlags.Charging) && !b.IsDead && Game.Settings.quality > 0;
             if (charging && chargeLight == null)

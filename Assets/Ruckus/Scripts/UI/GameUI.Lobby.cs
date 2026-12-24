@@ -170,14 +170,13 @@ namespace Ruckus
             // bottom bar: match settings + start
             var bar2 = UIKit.Img(lobby, "bottom", new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(250, 20), new Vector2(1340, 110), UIKit.Dark, UIKit.Rounded);
             var bt = bar2.transform;
-            UIKit.Txt(bt, "ml", "", 16, UIKit.TextDim, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(20, -8), new Vector2(200, 22), FontStyle.Bold);
-            for (int i = 0; i < 3; i++)
+            UIKit.Txt(bt, "ml", Loc.S("MODE", "MOD"), 16, UIKit.TextDim, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(20, -8), new Vector2(200, 22), FontStyle.Bold);
+            for (int i = 0; i < ModeInfo.Playable.Length; i++)
             {
-                int m = i;
-                var b = UIKit.Button(bt, "mode" + i, ModeInfo.Name((GameMode)i), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(20 + i * 198, -10), new Vector2(190, 56),
+                int m = (int)ModeInfo.Playable[i];
+                var b = UIKit.Button(bt, "mode" + i, ModeInfo.Name(ModeInfo.Playable[i]), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(20 + i * 198, -10), new Vector2(190, 56),
                                      () => { if (Game.I.IsHost) { MatchManager.I?.SetMode((GameMode)m); Game.Settings.mode = m; Game.SaveSettings(); } }, null, 19);
                 modeBtns.Add(b);
-                b.rt.gameObject.SetActive(false); // v2: tek mod (2v2 les yarisi)
             }
             UIKit.Txt(bt, "bl", Loc.S("BOTS", "BOTLAR"), 16, UIKit.TextDim, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(630, -8), new Vector2(200, 22), FontStyle.Bold);
             botBtn = UIKit.Button(bt, "bots", "", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(630, -10), new Vector2(130, 56), () =>
@@ -231,7 +230,7 @@ namespace Ruckus
             var mode = mm.Mode;
             lobbyModeTitle.text = ModeInfo.Name(mode);
             lobbyModeDesc.text = ModeInfo.Desc(mode);
-            for (int i = 0; i < modeBtns.Count; i++) { modeBtns[i].SetSelected((int)mode == i, UIKit.Yellow); modeBtns[i].button.interactable = host; }
+            for (int i = 0; i < modeBtns.Count; i++) { modeBtns[i].SetSelected(mode == ModeInfo.Playable[i], UIKit.Yellow); modeBtns[i].button.interactable = host; }
             botBtn.label.text = mm.BotFill ? Loc.S("ON", "AÇIK") : Loc.S("OFF", "KAPALI");
             botBtn.SetSelected(mm.BotFill, UIKit.Green);
             botBtn.button.interactable = host;
@@ -240,7 +239,7 @@ namespace Ruckus
             readyBtn.rt.gameObject.SetActive(!host);
             readyBtn.label.text = lp.readyNv.Value ? Loc.S("READY!", "HAZIRIM!") : Loc.S("GET READY", "HAZIR OL");
             readyBtn.SetSelected(lp.readyNv.Value, UIKit.Green);
-            teamBtn.rt.gameObject.SetActive(ModeInfo.IsTeam(mode));
+            teamBtn.rt.gameObject.SetActive(ModeInfo.IsTeam(mode) && mode != GameMode.NightWatch);
             lobbyHostInfo.text = Game.Offline ? "" :
                                  host && Game.I.UsingSteam ? Loc.S("Steam server open  •  Invite friends or send them the lobby code  •  You start the match", "Steam sunucusu açık  •  Arkadaşlarını davet et ya da lobi kodunu gönder  •  Maçı sen başlatırsın") :
                                  host ? Loc.S("Server open  •  Port ", "Sunucu açık  •  Port ") + Game.Settings.port + Loc.S("  •  Local IP: ", "  •  Yerel IP: ") + LocalIps() + Loc.S("  •  You start the match", "  •  Maçı sen başlatırsın") :

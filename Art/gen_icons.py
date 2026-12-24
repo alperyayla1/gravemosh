@@ -722,6 +722,62 @@ def acc_bonewings(g):
     g.circle((50, 48), 6, "acc")
 
 
+# ---- items (Q) and the kiosk's super boost
+def it_box(g):  # a crate over somebody's head
+    g.poly([(22, 24), (50, 12), (78, 24), (78, 58), (50, 70), (22, 58)], "acc")
+    g.line((22, 24), (50, 36), 3, "cut", cap=False); g.line((78, 24), (50, 36), 3, "cut", cap=False); g.line((50, 36), (50, 70), 3, "cut", cap=False)
+    g.poly([(32, 71), (68, 71), (72, 90), (28, 90)])
+    for x in (41, 59):
+        g.circle((x, 80), 3.6, "cut")
+
+
+def it_ghost(g):  # invisibility: a sheet ghost, half gone
+    g.circle((50, 40), 26)
+    g.poly([(24, 40), (76, 40), (76, 84), (67, 74), (58, 86), (50, 75), (42, 86), (33, 74), (24, 84)])
+    for x in (41, 59):
+        g.ellipse((x, 42), 5, 8, "cut")
+    g.ellipse((50, 58), 5, 6, "cut")
+    for k in range(4):
+        g.line((12, 30 + k * 14), (20, 30 + k * 14), 3, "acc"); g.line((80, 30 + k * 14), (88, 30 + k * 14), 3, "acc")
+
+
+def it_bomb(g):  # hand bomb
+    g.circle((45, 60), 28)
+    g.circle((36, 50), 7, "cut", 90)
+    g.poly([(56, 30), (68, 42), (75, 35), (63, 23)])
+    g.polyline([(69, 29), (77, 20), (86, 22)], 4)
+    g.sparkle((88, 18), 10, "acc")
+
+
+def it_jelly(g):  # sticky slime puddle with a trapped boot
+    g.ellipse((50, 74), 40, 13, "acc")
+    for x, h, w in ((26, 40, 10), (74, 34, 10), (50, 22, 15)):
+        g.line((x, h), (x, 74), w, "acc")
+    g.circle((44, 32), 4, "cut", 150); g.circle((56, 48), 3, "cut", 150)
+    g.circle((14, 52), 4, "acc"); g.circle((88, 54), 5, "acc")
+    g.ellipse((50, 74), 24, 5, "cut", 70)
+
+
+def it_poison(g):  # a bottle with a skull
+    g.poly([(42, 10), (58, 10), (58, 28), (42, 28)])
+    g.poly([(38, 26), (62, 26), (78, 52), (78, 82), (70, 90), (30, 90), (22, 82), (22, 52)], "acc")
+    g.circle((50, 58), 14, "top"); g.poly([(43, 66), (57, 66), (57, 78), (43, 78)], "top")
+    g.ellipse((44, 58), 3.6, 4.6, "cut"); g.ellipse((56, 58), 3.6, 4.6, "cut")
+    g.d("top").ellipse([U(40.5), U(53.5), U(47.5), U(62.5)], fill=0); g.d("top").ellipse([U(52.5), U(53.5), U(59.5), U(62.5)], fill=0)
+
+
+def it_phone(g):  # call: appear next to somebody
+    g.d("bone").arc([U(18), U(26), U(82), U(90)], 200, 340, fill=255, width=int(U(15)))
+    g.poly([(12, 44), (32, 36), (36, 54), (17, 62)]); g.poly([(88, 44), (68, 36), (64, 54), (83, 62)])
+    g.ring((50, 74), 15, 5, "acc"); g.circle((50, 74), 5, "acc")
+    g.sparkle((50, 14), 8, "acc")
+
+
+def gl_super(g):  # super strength: a flexing spark
+    g.poly([(56, 6), (24, 54), (45, 54), (36, 94), (78, 40), (55, 40), (68, 6)], "acc")
+    g.sparkle((20, 24), 9); g.sparkle((82, 72), 9)
+
+
 HERO_ICONS = {
     "Tokmak": {"P": tok_P, "L": tok_L, "S": tok_S, "R": tok_R},
     "Voltaj": {"P": vol_P, "L": vol_L, "S": vol_S, "R": vol_R},
@@ -736,6 +792,8 @@ GLYPH_LIST = {
     "hp": (gl_hp, CRIMSON), "speed": (gl_speed, STEEL), "armor": (gl_armor, STEEL), "power": (gl_power, CRIMSON),
     "clock": (gl_clock, BONE_BOT), "rage": (gl_rage, CRIMSON),
     "range": (gl_range, STEEL), "stun": (gl_stun, AMBER), "charge": (gl_charge, AMBER), "hits": (gl_hits, CRIMSON), "knock": (gl_knock, CRIMSON), "up": (gl_up, GREEN), "down": (gl_down, CRIMSON), "level": (gl_level, AMBER),
+    "it_box": (it_box, AMBER), "it_ghost": (it_ghost, STEEL), "it_bomb": (it_bomb, CRIMSON), "it_jelly": (it_jelly, (255, 95, 180)),
+    "it_poison": (it_poison, GREEN), "it_phone": (it_phone, CRIMSON), "super": (gl_super, AMBER),
     "acc_horns": (acc_horns, CRIMSON), "acc_tophat": (acc_tophat, CRIMSON), "acc_thorns": (acc_thorns, CRIMSON),
     "acc_halo": (acc_halo, AMBER), "acc_coffin": (acc_coffin, CRIMSON), "acc_batwings": (acc_batwings, (120, 20, 34)),
     "acc_bonewings": (acc_bonewings, CRIMSON),

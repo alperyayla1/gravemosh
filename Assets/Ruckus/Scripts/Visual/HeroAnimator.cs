@@ -104,6 +104,9 @@ namespace Ruckus
         public readonly Dictionary<int, Clip> clips = new Dictionary<int, Clip>();
         public float armSwing = 30f, legSwing = 38f, lean = 10f;
         public bool ranged;
+        /// <summary>0..1: drags one leg and rolls the body (the dead).</summary>
+        public float limp;
+        public float cadence = 1f;
 
         static readonly Dictionary<HeroId, HeroPoses> cache = new Dictionary<HeroId, HeroPoses>();
         const int R = Pose.R, L = Pose.L;
@@ -142,6 +145,24 @@ namespace Ruckus
                                        .Leg(R, 8, -4, 0, 10).Leg(L, -10, -4, 0, 10).Hip(-0.04f);
                     armSwing = 20f; legSwing = 40f; lean = 10f;
                     break;
+                case HeroId.Roadie:
+                    stance = new Pose().Arm(R, -58, 6, 10, -24).Arm(L, -76, -4, 6, -14).Torso(16, 0, 7, 10, 0, 4).Head(-8, 0, 14)
+                                       .Leg(R, 8, 6, 0, 14).Leg(L, -12, -4, 0, 16).Hip(-0.05f);
+                    armSwing = 7f; legSwing = 26f; lean = 6f; limp = 0.75f; cadence = 1.15f;
+                    break;
+                case HeroId.Diver:
+                    stance = new Pose().Arms(18, 0, 26, -58).Torso(26, 0, 0, 16, 0, 0).Head(-34, 0, 6).Leg(R, -18, 0, 4, 34).Leg(L, 6, 0, 4, 26).Hip(-0.13f);
+                    armSwing = 34f; legSwing = 50f; lean = 14f;
+                    break;
+                case HeroId.Feedback:
+                    stance = new Pose().Arms(-14, 0, 40, -34).Torso(-8, 0, 0, -4, 0, 0).Head(12, 0, 0).Legs(-4, 8, 6, 10).Hip(-0.03f);
+                    armSwing = 10f; legSwing = 20f; lean = 0f; limp = 0.35f; cadence = 1.25f;
+                    break;
+                case HeroId.Headliner:
+                    stance = new Pose().Arm(R, -30, 0, 26, -98).Arm(L, -22, -10, 24, -48).Torso(12, 0, 0, 10, 8, 0).Head(-14, -6, 0)
+                                       .Leg(R, 8, -4, 4, 12).Leg(L, -12, -4, 4, 14).Hip(-0.08f);
+                    armSwing = 12f; legSwing = 32f; lean = 6f; limp = 0.2f; cadence = 0.62f;
+                    break;
                 default:
                     stance = new Pose().Arm(R, -25, 0, 25, -80).Arm(L, -35, -10, 15, -70).Torso(0, 0, 0, 0, -10, 0).Head(2, 8, 0)
                                        .Leg(R, 6, 0, 0, 8).Leg(L, -10, -6, 0, 14);
@@ -164,10 +185,11 @@ namespace Ruckus
             Add(ActId.Hit, 0, Clip.Of(0f, st, 0.12f, hit0, 0.5f, hit0, 1f, st));
             Add(ActId.Hit, 1, Clip.Of(0f, st, 0.12f, hit1, 0.5f, hit1, 1f, st));
 
-            // knockdown / death
-            var kdFly = S().Hips(-62, 0, 0).Hip(-0.25f).Arms(-150, 0, 45, -30).Legs(-45, 0, 8, 50).Head(-15, 0, 0);
-            var kdLie = S().Hips(-88, 0, 0).Hip(-0.74f).Arms(-100, 0, 70, -10).Torso(0, 0, 0, 0, 0, 0).Head(10, 0, 0).Leg(R, -10, 0, 12, 10).Leg(L, -25, 0, 8, 35);
-            var kdSit = S().Hips(-35, 0, 0).Hip(-0.62f).Torso(35, 0, 0, 15, 0, 0).Arms(30, 0, 25, -20).Head(10, 0, 0).Legs(-85, 0, 10, 105, -15);
+            // knockdown / death (how far down the hips go depends on how tall the body is)
+            float hs = h == HeroId.Headliner ? 1.62f : h == HeroId.Feedback ? 0.74f : 1f;
+            var kdFly = S().Hips(-62, 0, 0).Hip(-0.25f * hs).Arms(-150, 0, 45, -30).Legs(-45, 0, 8, 50).Head(-15, 0, 0);
+            var kdLie = S().Hips(-88, 0, 0).Hip(-0.74f * hs).Arms(-100, 0, 70, -10).Torso(0, 0, 0, 0, 0, 0).Head(10, 0, 0).Leg(R, -10, 0, 12, 10).Leg(L, -25, 0, 8, 35);
+            var kdSit = S().Hips(-35, 0, 0).Hip(-0.62f * hs).Torso(35, 0, 0, 15, 0, 0).Arms(30, 0, 25, -20).Head(10, 0, 0).Legs(-85, 0, 10, 105, -15);
             var kdCrouch = S().Torso(30, 0, 0, 10, 0, 0).Legs(-55, 0, 8, 90, -30).Hip(-0.35f).Arms(-40, 0, 25, -60);
             Add(ActId.Knockdown, 0, Clip.Of(0f, hit0, 0.12f, kdFly, 0.32f, kdLie, 0.6f, kdLie, 0.76f, kdSit, 0.9f, kdCrouch, 1f, st));
             Add(ActId.Death, 0, Clip.Of(0f, hit0, 0.1f, kdFly, 0.3f, kdLie, 1f, kdLie));
@@ -198,8 +220,60 @@ namespace Ruckus
             {
                 case HeroId.Tokmak: BuildTokmak(); break;
                 case HeroId.Voltaj: BuildVoltaj(); break;
+                case HeroId.Roadie: case HeroId.Diver: case HeroId.Feedback: case HeroId.Headliner: BuildMob(h); break;
                 default: BuildSiren(); break;
             }
+        }
+
+        // ------------------------------------------------ the dead: slow, high wind-ups that hang for a moment, then drop fast
+        void BuildMob(HeroId h)
+        {
+            Clip Rake(int s, float hit)
+            {
+                float tw = s == R ? 1f : -1f;
+                var w = S().Arm(s, -168, -20, 42, -32).Torso(-10, 0, 0, -8, 34 * tw, 0).Head(-10, -16 * tw, 0).Hip(-0.03f);
+                var x = S().Arm(s, -46, 26, -16, -8).Hand(s, 30, 0, 0).Torso(26, 0, 0, 16, -34 * tw, 0).Head(-16, 20 * tw, 0).Hip(-0.12f, 0.1f)
+                           .Leg(s, 22, 0, 0, 12).Leg(1 - s, -28, 0, 0, 24);
+                return Clip.Of(0f, stance, hit - 0.2f, w, hit - 0.06f, w, hit + 0.03f, x, hit + 0.22f, x, 1f, stance);
+            }
+            float at = h == HeroId.Diver ? 0.45f : 0.48f;
+            Add(ActId.Light1, 0, Rake(R, at));
+            Add(ActId.Light2, 0, Rake(L, at));
+
+            // out of the ground: claws first
+            var reach = S().Arms(-172, 0, 16, -12).Torso(10, 0, 0, 0, 0, 0).Head(-30, 0, 0);
+            var climb = S().Arms(-70, 0, 34, -40).Torso(38, 0, 0, 14, 0, 0).Head(-34, 0, 0);
+            Add(ActId.Spawn, 0, Clip.Of(0f, reach, 0.4f, reach, 0.72f, climb, 1f, stance));
+
+            var howl = S().Arms(-60, 0, 78, -30).Torso(-20, 0, 0, -16, 0, 0).Head(-38, 0, 0).Legs(-8, 0, 12, 16).Hip(-0.08f);
+            Add(ActId.Victory, 0, Clip.Of(0f, stance, 0.2f, howl, 1f, howl));
+
+            // Diver: crouch, then thrown flat through the air
+            var coil = S().Torso(40, 0, 0, 20, 0, 0).Head(-45, 0, 0).Arms(45, 0, 30, -60).Legs(-65, 0, 8, 105, -30).Hip(-0.42f);
+            var fly = S().Hips(48, 0, 0).Torso(-6, 0, 0, -8, 0, 0).Head(-40, 0, 0).Arms(-150, 0, 16, -14).Leg(R, 25, 0, 4, 20).Leg(L, 10, 0, 4, 45);
+            var sprawl = S().Torso(44, 0, 0, 20, 0, 0).Head(-45, 0, 0).Arms(-60, 0, 26, -20).Legs(-55, 0, 14, 90, -25).Hip(-0.4f);
+            Add(ActId.CastQ, 0, Clip.Of(0f, stance, 0.14f, coil, 0.34f, coil, 0.44f, fly, 0.76f, fly, 0.86f, sprawl, 1f, stance));
+
+            // Feedback: belly out, arms wide, about to pop
+            var swell = S().Arms(-30, 0, 74, -18).Torso(-20, 0, 0, -10, 0, 0).Head(-24, 0, 0).Legs(-4, 10, 12, 14).Hip(-0.06f);
+            Add(ActId.CastE, 0, Clip.Of(0f, stance, 0.2f, swell, 1f, swell));
+
+            if (h != HeroId.Headliner) return;
+            // the tombstone, held like a bat: a wide swing from the right, then the backhand
+            var wR = S().Arm(R, -118, -34, 52, -10).Arm(L, -60, -20, 20, -70).Torso(-10, 0, 0, -8, 62, 0).Head(-8, -34, 0).Leg(R, 18, 0, 4, 16).Leg(L, -20, 0, 4, 12).Hip(-0.1f);
+            var xR = S().Arm(R, -48, 30, -20, 0).Hand(R, 72, 0, 0).Arm(L, 10, 0, 40, -40).Torso(18, 0, 0, 14, -52, 0).Head(-14, 34, 0).Hip(-0.22f, 0.12f).Leg(L, -34, 0, 4, 30).Leg(R, 26, 0, 4, 12);
+            var fR = S().Arm(R, -96, 58, -56, -20).Arm(L, 10, 0, 40, -50).Torso(10, 0, 0, 8, -76, 0).Head(-10, 40, 0).Hip(-0.16f, 0.08f).Leg(L, -28, 0, 4, 24).Leg(R, 26, 0, 4, 12);
+            Add(ActId.Light1, 0, Clip.Of(0f, stance, 0.28f, wR, 0.5f, wR, 0.58f, xR, 0.68f, fR, 0.84f, fR, 1f, stance));
+            var xL = S().Arm(R, -52, -26, 50, -4).Hand(R, 68, 0, 0).Arm(L, -30, 0, 30, -50).Torso(18, 0, 0, 14, 48, 0).Head(-14, -30, 0).Hip(-0.22f, 0.12f).Leg(R, -30, 0, 4, 26).Leg(L, 24, 0, 4, 12);
+            Add(ActId.Light2, 0, Clip.Of(0f, stance, 0.22f, fR, 0.39f, fR, 0.48f, xL, 0.72f, xL, 1f, stance));
+            // Grave Slam: up with both hands, hangs, then straight down
+            var up = S().Arms(-174, 0, 14, -34).Torso(-18, 0, 0, -12, 0, 0).Head(-6, 0, 0).Hip(0.04f).Legs(-4, 0, 8, 8);
+            var down = S().Arms(-52, 0, 8, -4).Hand(R, 82, 0, 0).Torso(44, 0, 0, 18, 0, 0).Head(-34, 0, 0).Hip(-0.5f, 0.1f).Legs(-48, 0, 14, 80, -26);
+            Add(ActId.JumpAttack, 2, Clip.Of(0f, stance, 0.2f, up, 0.49f, up, 0.56f, down, 0.82f, down, 1f, stance));
+            // Last Encore: draws breath, then lets it out
+            var breath = S().Arms(-20, 0, 40, -80).Torso(30, 0, 0, 18, 0, 0).Head(20, 0, 0).Legs(-24, 0, 12, 44, -14).Hip(-0.24f);
+            Add(ActId.HeavyCharge, 0, Clip.Of(0f, stance, 0.4f, breath, 1f, breath));
+            Add(ActId.CastR, 0, Clip.Of(0f, breath, 0.1f, howl, 0.75f, howl, 1f, stance));
         }
 
         // ------------------------------------------------ generic attacks
@@ -410,7 +484,7 @@ namespace Ruckus
             float runW = Mathf.Clamp01(s.speed / Mathf.Max(2f, s.heroSpeed * 0.75f));
             float fwd = s.localVel.z, side = s.localVel.x;
             float dir = fwd < -0.3f ? -1f : 1f;
-            phase += dt * (s.speed * 1.55f + 0.0f) * dir;
+            phase += dt * s.speed * 1.55f * P.cadence * dir;
             if (runW > 0.01f && s.grounded)
             {
                 BuildRun(loco, runW, side);
@@ -571,6 +645,16 @@ namespace Ruckus
             dst.r[Pose.CHEST].y -= s * 9f;
             dst.r[Pose.SPINE].z += -side * 8f;
             dst.hip.y = P.stance.hip.y - 0.04f + Mathf.Abs(c) * 0.06f;
+            if (P.limp > 0f)
+            {
+                // the bad leg trails behind, straight, and the whole body tips over it
+                float l = P.limp;
+                dst.r[Pose.ULR].x = Mathf.Lerp(dst.r[Pose.ULR].x, 14f - s * ls * 0.45f, l);
+                dst.r[Pose.LLR].x = Mathf.Lerp(dst.r[Pose.LLR].x, 8f, l);
+                dst.r[Pose.SPINE].z += s * 9f * l;
+                dst.r[Pose.HEAD].z -= s * 12f * l;
+                dst.hip.y -= Mathf.Max(0f, s) * 0.05f * l;
+            }
         }
     }
 }

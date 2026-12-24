@@ -116,6 +116,7 @@ namespace Ruckus
         public static void Apply(GameObject model, HeroId hero, ushort looks)
         {
             if (model == null) return;
+            if (HeroDB.IsMob((int)hero)) { RecolorWith(model, (int)hero, looks & 3, MobMaps[looks & 3]); return; }
             Unpack(looks, out int skin, out int head, out int back);
             int h = Mathf.Clamp((int)hero, 0, Skins.Length - 1);
             skin = Mathf.Clamp(skin, 0, Skins[h].Length - 1);
@@ -159,6 +160,15 @@ namespace Ruckus
             }
         }
 
+        // the dead: skin, skin shade, shirt (see zombies.py)
+        static readonly string[][] MobMaps =
+        {
+            new string[0],
+            new[] { "8f9c78", "7f95a3", "66724f", "56697a", "2b2a33", "4a1620" },
+            new[] { "8f9c78", "a89f7c", "66724f", "7a7050", "2b2a33", "2c3a2a" },
+            new[] { "8f9c78", "8d7f9c", "66724f", "62546f", "2b2a33", "1f2b3a" },
+        };
+
         static GameObject Spawn(string model)
         {
             if (!accPrefabs.TryGetValue(model, out var pf))
@@ -176,7 +186,11 @@ namespace Ruckus
 
         static void Recolor(GameObject model, int hero, int skin)
         {
-            var map = Skins[hero][skin].map;
+            RecolorWith(model, hero, skin, Skins[hero][skin].map);
+        }
+
+        static void RecolorWith(GameObject model, int hero, int skin, string[] map)
+        {
             if (map == null || map.Length < 2) return;
             foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
             {

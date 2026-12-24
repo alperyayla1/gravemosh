@@ -30,15 +30,61 @@ namespace Ruckus
         readonly List<Bolt> bolts = new List<Bolt>();
 
         // slash arcs
-        class Arc { public MeshRenderer mr; public float t, dur; public Color c; public MaterialPropertyBlock mpb; }
+        class Arc { public MeshRenderer mr; public float t, dur; public Color c; public MaterialPropertyBlock mpb; public Quaternion rot; public float sweep; }
         readonly List<Arc> arcs = new List<Arc>();
         static Mesh arcMesh, quadMesh, cubeMesh;
+
+        // danger marks: a red ring where something is about to land, filling up until it does
+        class Mark { public GameObject edge, fill; public Material em, fm; public float t, dur, R; public Brawler follow; }
+        readonly List<Mark> marks = new List<Mark>();
+
+        void Danger(Vector3 pos, float R, float dur, Brawler follow)
+        {
+            var m = new Mark { R = R, dur = Mathf.Max(0.2f, dur), follow = follow };
+            m.edge = GroundRing(poolRoot, Color.white, R, 1f, "fx_ring");
+            m.fill = GroundRing(poolRoot, Color.white, 0.1f, 1f, "fx_soft");
+            m.em = m.edge.GetComponent<Renderer>().sharedMaterial;
+            m.fm = m.fill.GetComponent<Renderer>().sharedMaterial;
+            m.edge.transform.position = pos + Vector3.up * 0.09f;
+            m.fill.transform.position = pos + Vector3.up * 0.1f;
+            marks.Add(m);
+        }
+
+        static void Drop(Mark m)
+        {
+            if (m.edge != null) Destroy(m.edge);
+            if (m.fill != null) Destroy(m.fill);
+            if (m.em != null) Destroy(m.em);
+            if (m.fm != null) Destroy(m.fm);
+        }
+
+        void UpdateMarks(float dt)
+        {
+            for (int i = marks.Count - 1; i >= 0; i--)
+            {
+                var m = marks[i];
+                m.t += dt;
+                if (m.t >= m.dur || m.edge == null) { Drop(m); marks.RemoveAt(i); continue; }
+                if (m.follow != null)
+                {
+                    m.edge.transform.position = m.follow.transform.position + Vector3.up * 0.09f;
+                    m.fill.transform.position = m.follow.transform.position + Vector3.up * 0.1f;
+                }
+                float p = m.t / m.dur;
+                float d = m.R * 2f * (1f + Mathf.Sin(m.t * 20f) * 0.015f), f = Mathf.Max(0.1f, m.R * 2f * p);
+                m.edge.transform.localScale = new Vector3(d, 1, d);
+                m.fill.transform.localScale = new Vector3(f, 1, f);
+                m.em.SetColor("_TintColor", new Color(1f, 0.2f, 0.08f) * (1f + p * 1.4f));
+                m.fm.SetColor("_TintColor", new Color(1f, 0.16f, 0.05f) * (0.35f + p * 0.55f));
+            }
+        }
 
         void Awake()
         {
             I = this;
             poolRoot = transform;
             BuildTemplates();
+            gameObject.AddComponent<HordeMood>();
         }
 
         // ============================================================ MATERIALS
@@ -93,11 +139,11 @@ namespace Ruckus
                 float u = i / (float)seg;
                 float a = Mathf.Lerp(-100f, 100f, u) * Mathf.Deg2Rad;
                 Vector3 d = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
-                float inner = Mathf.Lerp(0.92f, 0.5f, Mathf.Sin(u * Mathf.PI));
+                float inner = Mathf.Lerp(0.94f, 0.46f, Mathf.Pow(Mathf.Sin(Mathf.Pow(u, 0.75f) * Mathf.PI), 0.8f));
                 v.Add(d * inner); v.Add(d * 1.0f);
                 uv.Add(new Vector2(u, 0)); uv.Add(new Vector2(u, 1));
-                float al = Mathf.Pow(u, 1.6f); // tail fades
-                col.Add(new Color(1, 1, 1, al * 0.3f)); col.Add(new Color(1, 1, 1, al));
+                float al = Mathf.Clamp01(u * 2.2f) * Mathf.Clamp01((1f - u) * 12f); // tail fades, the head is crisp
+                col.Add(new Color(1, 1, 1, al)); col.Add(new Color(1, 1, 1, al));
                 if (i < seg)
                 {
                     int k = i * 2;
@@ -198,10 +244,14 @@ namespace Ruckus
             T("spark", "fx_star", true, new Vector2(0.15f, 0.35f), new Vector2(6, 15), new Vector2(0.07f, 0.16f), 14, new Color(1f, 0.85f, 0.45f), Sph, 0.1f, 1.5f, S, 0.045f, 0.25f, 0.6f);
             T("flash", "fx_glow", true, new Vector2(0.08f, 0.12f), new Vector2(0, 0), new Vector2(1.3f, 1.8f), 1, W, Sph, 0f, 0, ParticleSystemRenderMode.Billboard, 0, 0, 1.6f);
             T("star", "fx_star", true, new Vector2(0.18f, 0.25f), new Vector2(0, 0), new Vector2(1.0f, 1.4f), 1, W, Sph, 0f, 0, ParticleSystemRenderMode.Billboard, 0, 0, 1.8f, false, 45f);
+            foreach (var k in new[] { "tok", "vol", "sir", "mob" })
+                T("pow_" + k, "fx_pow_" + k, false, new Vector2(0.2f, 0.24f), new Vector2(0, 0), new Vector2(1.25f, 1.5f), 1, W, Sph, 0f, 0, ParticleSystemRenderMode.Billboard, 0, 0, 1.9f, false, 40f);
+            T("lines", "fx_lines", false, new Vector2(0.16f, 0.2f), new Vector2(0, 0), new Vector2(2.2f, 2.6f), 1, W, Sph, 0f, 0, ParticleSystemRenderMode.Billboard, 0, 0, 1.7f, false, 180f);
+            T("chip", "fx_star", false, new Vector2(0.3f, 0.5f), new Vector2(5f, 11f), new Vector2(0.16f, 0.34f), 8, W, Sph, 0.15f, 1.6f, ParticleSystemRenderMode.Billboard, 0, 0.1f, 0.4f, false, 180f);
             T("ringH", "fx_ring", true, new Vector2(0.38f, 0.38f), new Vector2(0, 0), new Vector2(2, 2), 1, W, Sph, 0f, 0, H, 0, 0, 6f, false, 180f);
             T("ringV", "fx_ring", true, new Vector2(0.22f, 0.22f), new Vector2(0, 0), new Vector2(1.6f, 1.6f), 1, W, Sph, 0f, 0, ParticleSystemRenderMode.Billboard, 0, 0, 4f);
-            T("dust", "fx_smoke", false, new Vector2(0.5f, 0.9f), new Vector2(1.5f, 3.5f), new Vector2(0.6f, 1.1f), 10, new Color(0.62f, 0.56f, 0.5f, 0.55f), C, 0.4f, -0.05f, ParticleSystemRenderMode.Billboard, 0, 0.4f, 2.2f);
-            T("dustRing", "fx_smoke", false, new Vector2(0.6f, 1.0f), new Vector2(4f, 7f), new Vector2(0.8f, 1.5f), 22, new Color(0.6f, 0.55f, 0.5f, 0.6f), C, 0.6f, -0.02f, ParticleSystemRenderMode.Billboard, 0, 0.55f, 2.4f);
+            T("dust", "fx_smoke", false, new Vector2(0.5f, 0.9f), new Vector2(1.5f, 3.5f), new Vector2(0.6f, 1.1f), 10, new Color(0.96f, 0.90f, 0.80f, 0.7f), C, 0.4f, -0.05f, ParticleSystemRenderMode.Billboard, 0, 0.4f, 2.2f);
+            T("dustRing", "fx_smoke", false, new Vector2(0.6f, 1.0f), new Vector2(4f, 7f), new Vector2(0.8f, 1.5f), 22, new Color(0.96f, 0.90f, 0.80f, 0.75f), C, 0.6f, -0.02f, ParticleSystemRenderMode.Billboard, 0, 0.55f, 2.4f);
             T("smoke", "fx_smoke", false, new Vector2(1.4f, 2.4f), new Vector2(0.4f, 1.6f), new Vector2(1.8f, 3.2f), 18, new Color(0.38f, 0.32f, 0.45f, 0.75f), Sph, 1.0f, -0.03f, ParticleSystemRenderMode.Billboard, 0, 0.3f, 1.8f, true);
             T("fire", "fx_glow", true, new Vector2(0.3f, 0.55f), new Vector2(2f, 7f), new Vector2(1.2f, 2.4f), 18, new Color(1f, 0.55f, 0.15f), Sph, 0.5f, -0.4f, ParticleSystemRenderMode.Billboard, 0, 0.4f, 0.4f);
             T("debris", "fx_soft", false, new Vector2(0.7f, 1.2f), new Vector2(5f, 10f), new Vector2(0.08f, 0.2f), 14, new Color(0.55f, 0.36f, 0.2f), Hemi, 0.3f, 2.5f, ParticleSystemRenderMode.Mesh, 0, 0.05f, 1f);
@@ -320,7 +370,8 @@ namespace Ruckus
             }
         }
 
-        public void Slash(Vector3 pos, Vector3 fwd, Color c, float radius, float tilt, float dur = 0.16f)
+        /// <summary>One brush stroke along the weapon's path; it sweeps round with the swing. glow: additive core instead of solid paint.</summary>
+        public void Slash(Vector3 pos, Vector3 fwd, Color c, float radius, float tilt, float dur = 0.16f, bool glow = false)
         {
             Arc a = null;
             foreach (var x in arcs) if (x.t >= x.dur) { a = x; break; }
@@ -331,14 +382,16 @@ namespace Ruckus
                 go.transform.SetParent(poolRoot, false);
                 go.AddComponent<MeshFilter>().sharedMesh = ArcMesh();
                 var mr = go.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = Mat("fx_streak", true);
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 a = new Arc { mr = mr, mpb = new MaterialPropertyBlock() };
                 arcs.Add(a);
             }
             fwd.y = 0;
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-            a.mr.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(fwd.normalized) * Quaternion.Euler(0, 0, tilt));
+            a.mr.sharedMaterial = Mat("fx_slash", glow);
+            a.rot = Quaternion.LookRotation(fwd.normalized) * Quaternion.Euler(0, 0, tilt);
+            a.sweep = -78f;
+            a.mr.transform.SetPositionAndRotation(pos, a.rot * Quaternion.Euler(0, a.sweep, 0));
             a.mr.transform.localScale = Vector3.one * radius;
             a.c = c; a.t = 0; a.dur = dur;
             a.mr.enabled = true;
@@ -347,6 +400,7 @@ namespace Ruckus
         void Update()
         {
             float dt = Time.deltaTime;
+            UpdateMarks(dt);
             foreach (var f in flashes)
             {
                 if (f.t >= f.dur) { if (f.l.enabled) f.l.enabled = false; continue; }
@@ -370,11 +424,14 @@ namespace Ruckus
                 if (a.t >= a.dur) { if (a.mr.enabled) a.mr.enabled = false; continue; }
                 a.t += dt;
                 float u = Mathf.Clamp01(a.t / a.dur);
-                Color c = a.c * (1f - u) * 1.6f;
-                c.a = 1f - u;
+                float gone = Mathf.Clamp01((u - 0.45f) / 0.55f);
+                Color c = a.c;
+                c.a = a.c.a * (1f - gone * gone);
+                float s0 = 1f - Mathf.Clamp01(u / 0.45f);
+                a.mr.transform.rotation = a.rot * Quaternion.Euler(0, a.sweep * s0 * s0 + 14f * gone, 0);
                 a.mpb.SetColor("_TintColor", c);
                 a.mr.SetPropertyBlock(a.mpb);
-                a.mr.transform.localScale *= 1f + dt * 1.5f;
+                a.mr.transform.localScale *= 1f + dt * 0.7f;
             }
         }
 
@@ -386,6 +443,8 @@ namespace Ruckus
             foreach (var f in I.flashes) { f.t = f.dur; f.l.enabled = false; }
             foreach (var b in I.bolts) { b.t = b.dur; b.lr.enabled = false; }
             foreach (var a in I.arcs) { a.t = a.dur; a.mr.enabled = false; }
+            foreach (var m in I.marks) Drop(m);
+            I.marks.Clear();
         }
 
         // ============================================================ GROUND RING (persistent)
@@ -428,18 +487,17 @@ namespace Ruckus
             switch (id)
             {
                 case FxId.HitSpark:
-                    Emit("spark", pos, along, null, 1.2f, 16);
-                    Emit("flash", pos, Quaternion.identity, new Color(1f, 0.9f, 0.6f), 0.9f);
-                    Emit("star", pos, Quaternion.identity, new Color(1f, 0.92f, 0.5f), 0.75f);
-                    Emit("ringV", pos, Quaternion.identity, new Color(1f, 0.85f, 0.5f), 0.7f);
+                    Emit("pow_" + PowOf(src), TowardsCam(pos), Quaternion.identity, null, 0.95f);
+                    Emit("spark", pos, along, new Color(1f, 0.75f, 0.25f), 1.2f, 10);
+                    Emit("chip", pos, along, ChipColor(src), 0.9f, 5);
                     Sfx.Play3DHero("hit_light", src != null ? (int)src.Hero : -1, pos, 0.85f);
                     break;
                 case FxId.HitBig:
-                    Emit("spark", pos, along, new Color(1f, 0.7f, 0.3f), 1.7f, 30, 1.4f);
-                    Emit("flash", pos, Quaternion.identity, new Color(1f, 0.8f, 0.5f), 1.5f);
-                    Emit("star", pos, Quaternion.identity, new Color(1f, 0.95f, 0.6f), 1.6f);
-                    Emit("ringV", pos, Quaternion.identity, new Color(1f, 0.6f, 0.3f), 1.3f);
-                    LightFlash(pos, new Color(1f, 0.7f, 0.4f), 5f, 6f, 0.15f);
+                    Emit("lines", TowardsCam(pos), Quaternion.identity, new Color(1f, 1f, 0.92f, 0.95f), 1.35f);
+                    Emit("pow_" + PowOf(src), TowardsCam(pos), Quaternion.identity, null, 1.75f);
+                    Emit("spark", pos, along, new Color(1f, 0.62f, 0.2f), 1.8f, 20, 1.4f);
+                    Emit("chip", pos, along, ChipColor(src), 1.3f, 10, 1.3f);
+                    LightFlash(pos, new Color(1f, 0.7f, 0.4f), 3f, 5f, 0.15f);
                     Sfx.Play3DHero("hit_heavy", src != null ? (int)src.Hero : -1, pos, 1f);
                     shake?.Shake(0.18f * near);
                     break;
@@ -458,11 +516,10 @@ namespace Ruckus
                 case FxId.Slam:
                     Emit("dustRing", pos + Vector3.up * 0.1f, Quaternion.identity, null, Mathf.Max(0.8f, param * 0.6f));
                     Emit("ringH", pos + Vector3.up * 0.1f, Quaternion.identity, new Color(1f, 0.75f, 0.4f), Mathf.Max(1f, param));
-                    Emit("debris", pos, up, new Color(0.45f, 0.42f, 0.4f), 1f, 12);
+                    Emit("debris", pos, up, new Color(0.40f, 0.62f, 0.68f), 1f, 12);
                     // a bright burst where it lands, so a slam reads from across the arena
-                    Emit("flash", pos + Vector3.up * 0.6f, Quaternion.identity, new Color(1f, 0.95f, 0.85f), Mathf.Max(1.6f, param * 1.2f));
-                    Emit("star", pos + Vector3.up * 0.5f, Quaternion.identity, new Color(1f, 0.85f, 0.55f), Mathf.Max(1.4f, param));
-                    LightFlash(pos + Vector3.up, new Color(1f, 0.85f, 0.6f), 6f, 7f, 0.2f);
+                    Emit("pow_" + PowOf(src), TowardsCam(pos + Vector3.up * 0.5f), Quaternion.identity, null, Mathf.Clamp(param * 0.95f, 1.2f, 3.2f));
+                    LightFlash(pos + Vector3.up, new Color(1f, 0.85f, 0.6f), 3f, 6f, 0.2f);
                     if (!UltQuiet(src)) Sfx.Play3D("slam", pos, 1f);
                     shake?.Shake(0.25f * near);
                     break;
@@ -470,7 +527,7 @@ namespace Ruckus
                     Emit("ringH", pos + Vector3.up * 0.12f, Quaternion.identity, HeroColor(src, new Color(1f, 0.7f, 0.3f)) * 1.2f, param);
                     Emit("ringH", pos + Vector3.up * 0.1f, Quaternion.identity, Color.white, param * 0.7f);
                     Emit("dustRing", pos + Vector3.up * 0.1f, Quaternion.identity, null, Mathf.Max(1f, param * 0.45f), 30, 1.3f);
-                    Emit("debris", pos, up, new Color(0.45f, 0.42f, 0.4f), 1.2f, 18);
+                    Emit("debris", pos, up, new Color(0.40f, 0.62f, 0.68f), 1.2f, 18);
                     LightFlash(pos + Vector3.up, HeroColor(src, Color.white), 8f, param * 2f, 0.3f);
                     if (!UltQuiet(src)) Sfx.Play3D("slam", pos, 1f, 0.03f);
                     shake?.Shake(0.4f * near);
@@ -490,8 +547,9 @@ namespace Ruckus
                     break;
                 case FxId.Explosion:
                     Emit("fire", pos, Quaternion.identity, null, Mathf.Max(0.7f, param * 0.4f), 22, Mathf.Max(0.7f, param * 0.3f));
-                    Emit("flash", pos, Quaternion.identity, new Color(1f, 0.7f, 0.3f), Mathf.Max(1.2f, param * 0.9f));
-                    Emit("smoke", pos + Vector3.up * 0.6f, Quaternion.identity, new Color(0.18f, 0.16f, 0.16f, 0.8f), Mathf.Max(0.6f, param * 0.35f), 14);
+                    Emit("lines", TowardsCam(pos + Vector3.up * 0.6f), Quaternion.identity, new Color(1f, 1f, 0.9f, 0.9f), Mathf.Max(1.4f, param * 0.75f));
+                    Emit("pow_" + PowOf(src), TowardsCam(pos + Vector3.up * 0.6f), Quaternion.identity, null, Mathf.Max(1.6f, param * 0.85f));
+                    Emit("smoke", pos + Vector3.up * 0.6f, Quaternion.identity, new Color(0.98f, 0.86f, 0.74f, 0.75f), Mathf.Max(0.6f, param * 0.35f), 12);
                     Emit("spark", pos, up, new Color(1f, 0.6f, 0.2f), 1.5f, 30, 1.6f);
                     Emit("ringH", pos + Vector3.up * 0.1f, Quaternion.identity, new Color(1f, 0.55f, 0.2f), param);
                     LightFlash(pos + Vector3.up, new Color(1f, 0.6f, 0.25f), 12f, param * 3f, 0.4f);
@@ -541,8 +599,8 @@ namespace Ruckus
                 {
                     Color c = src != null ? TeamColorFor(src) : Color.white;
                     Emit("shard", pos, Quaternion.identity, c, 1.3f, 26, 1.2f);
-                    Emit("smoke", pos, Quaternion.identity, new Color(0.25f, 0.22f, 0.28f, 0.7f), 0.6f, 10);
-                    Emit("star", pos, Quaternion.identity, c, 2f);
+                    Emit("smoke", pos, Quaternion.identity, new Color(1f, 0.95f, 0.88f, 0.75f), 0.6f, 10);
+                    Emit("chip", pos, up, Color.Lerp(c, Color.white, 0.2f), 1.6f, 14, 1.2f);
                     LightFlash(pos, c, 6f, 6f, 0.4f);
                     Sfx.Play3D("death", pos, 1f);
                     break;
@@ -583,8 +641,10 @@ namespace Ruckus
                     if (param > 0) shake?.Shake(0.2f * near);
                     break;
                 case FxId.KO:
-                    Emit("star", pos, Quaternion.identity, new Color(1f, 0.95f, 0.5f), 3f);
-                    Emit("spark", pos, along, new Color(1f, 0.6f, 0.25f), 2f, 40, 2f);
+                    Emit("lines", TowardsCam(pos), Quaternion.identity, new Color(1f, 1f, 0.9f), 2.4f);
+                    Emit("pow_" + PowOf(src), TowardsCam(pos), Quaternion.identity, null, 2.8f);
+                    Emit("chip", pos, along, ChipColor(src), 1.8f, 16, 1.6f);
+                    Emit("spark", pos, along, new Color(1f, 0.6f, 0.25f), 2f, 30, 2f);
                     Emit("ringV", pos, Quaternion.identity, new Color(1f, 0.3f, 0.3f), 3f);
                     Emit("streak", pos, along, new Color(1f, 0.85f, 0.5f), 1.5f, 20);
                     LightFlash(pos, new Color(1f, 0.6f, 0.3f), 14f, 10f, 0.5f);
@@ -616,7 +676,8 @@ namespace Ruckus
                     // a hot white core inside, sized to the hit's reach so you can read who swings where
                     bool heavy = id == FxId.SwingHeavy;
                     int p = Mathf.RoundToInt(param);
-                    int hero = p % 8, style = p / 8;
+                    int hero = p % 8, style = p / 8 % 8;
+                    float reach = p / 64 / 10f; // the weapon's reach: the paint is as long as the hit
                     Color c = SwingColor(hero);
                     float tilt;
                     switch (style)
@@ -628,11 +689,19 @@ namespace Ruckus
                         case 5: tilt = 90f; break;                            // upswing
                         default: tilt = Random.Range(-35f, 35f) + (Random.value < 0.5f ? 180f : 0f); break;
                     }
-                    float r = heavy ? 3.3f : 2.9f;
+                    // the dead: a short, faint claw mark without a sound (a crowd of them would drown everything)
+                    bool mob = HeroDB.IsMob(hero), boss = hero == (int)HeroId.Headliner;
+                    if (mob && !boss)
+                    {
+                        Slash(pos - Vector3.up * 0.1f, dir, new Color(c.r, c.g, c.b, 0.65f), 1.9f, tilt, 0.2f);
+                        break;
+                    }
+                    float r = reach > 0.5f ? reach + 0.25f : boss ? 4.6f : heavy ? 3.3f : 2.9f;
                     Vector3 at = pos - Vector3.up * 0.15f;
-                    Slash(at, dir, c, r, tilt, heavy ? 0.3f : 0.24f);
-                    Slash(at, dir, new Color(1f, 0.96f, 0.85f), r * 0.82f, tilt, heavy ? 0.2f : 0.16f);
-                    if (heavy) Slash(at, dir, new Color(1f, 0.55f, 0.15f), r * 1.12f, tilt, 0.26f);
+                    // paint stroke, a darker one just behind it for depth, a hot core on top
+                    if (heavy) Slash(at - Vector3.up * 0.04f, dir, Color.Lerp(c, new Color(0.15f, 0.05f, 0.25f), 0.45f), r * 1.07f, tilt, 0.34f);
+                    Slash(at, dir, c, r, tilt, heavy ? 0.32f : 0.27f);
+                    Slash(at + Vector3.up * 0.03f, dir, new Color(1f, 0.97f, 0.86f, 0.95f), r * 0.86f, tilt, heavy ? 0.24f : 0.2f);
                     if (!UltQuiet(src)) Sfx.Play3DHero(heavy ? "swing_heavy" : "swing_light", hero, pos, 0.55f, 0.06f);
                     break;
                 }
@@ -683,6 +752,90 @@ namespace Ruckus
                     Emit("puff", pos, Quaternion.identity, PaintColor(), 0.9f);
                     Sfx.Play3D("spray", pos, 0.45f, 0.15f);
                     break;
+                // the horde reuses quiet, existing sounds only
+                case FxId.MobRise:
+                {
+                    bool big = param > 1.5f;
+                    Emit("dustRing", pos + Vector3.up * 0.1f, Quaternion.identity, new Color(0.34f, 0.36f, 0.28f, 0.6f), big ? 1.8f : 0.8f, big ? 26 : 12, 0.6f);
+                    Emit("debris", pos, up, new Color(0.3f, 0.26f, 0.2f), big ? 1.8f : 1f, big ? 26 : 10, big ? 1f : 0.7f);
+                    Emit("ringH", pos + Vector3.up * 0.1f, Quaternion.identity, new Color(0.5f, 0.9f, 0.25f), big ? 5f : 1.6f);
+                    if (big)
+                    {
+                        Emit("beam", pos, up, new Color(0.55f, 1f, 0.3f), 1.6f, 26);
+                        LightFlash(pos + Vector3.up * 2f, new Color(0.55f, 1f, 0.3f), 12f, 14f, 1f);
+                        Sfx.Play3D("slam", pos, 0.8f, 0.03f);
+                        shake?.Shake(0.45f * near);
+                    }
+                    else Sfx.Play3D("land", pos, 0.4f);
+                    break;
+                }
+                case FxId.MobDeath:
+                {
+                    Color g = new Color(0.55f, 0.85f, 0.25f);
+                    if (param > 1.5f)
+                    {
+                        // Feedback blows: a green burst, exactly as wide as it hurts
+                        float R = KitMob.BurstRadius;
+                        Emit("ringH", pos - Vector3.up * 0.85f, Quaternion.identity, new Color(0.7f, 1f, 0.3f) * 1.3f, R);
+                        Emit("fire", pos, Quaternion.identity, new Color(0.6f, 1f, 0.25f), 1.1f, 20, 1.1f);
+                        Emit("blob", pos, up, new Color(0.42f, 0.62f, 0.16f), 1.4f, 26, 1.3f);
+                        Emit("flash", pos, Quaternion.identity, new Color(0.8f, 1f, 0.5f), 2.6f);
+                        Emit("smoke", pos, Quaternion.identity, new Color(0.80f, 0.95f, 0.60f, 0.75f), 0.8f, 10);
+                        Emit("pow_mob", TowardsCam(pos), Quaternion.identity, null, 3f);
+                        LightFlash(pos, new Color(0.7f, 1f, 0.35f), 10f, 9f, 0.35f);
+                        Sfx.Play3D("explosion", pos, 0.5f, 0.05f);
+                        shake?.Shake(0.3f * near);
+                        break;
+                    }
+                    bool boss = param > 0.5f;
+                    Emit("blob", pos, up, new Color(0.50f, 0.78f, 0.24f), boss ? 1.8f : 0.9f, boss ? 30 : 12);
+                    Emit("shard", pos, Quaternion.identity, new Color(0.86f, 0.82f, 0.7f), boss ? 1.8f : 0.8f, boss ? 26 : 8);
+                    Emit("smoke", pos, Quaternion.identity, new Color(0.80f, 0.95f, 0.62f, 0.6f), boss ? 1.3f : 0.4f, boss ? 14 : 5);
+                    if (boss)
+                    {
+                        Emit("star", pos, Quaternion.identity, g, 4f);
+                        Emit("beam", pos, up, g, 1.8f, 30);
+                        LightFlash(pos, g, 14f, 14f, 0.8f);
+                        Sfx.Play3D("death", pos, 0.8f, 0f);
+                        shake?.Shake(0.6f * near);
+                    }
+                    break;
+                }
+                case FxId.Telegraph:
+                {
+                    // param packs the radius and the time until it lands (tenths of a second, times ten)
+                    float tenths = Mathf.Floor(param / 10f);
+                    Danger(pos, param - tenths * 10f, tenths * 0.1f, src != null && src.Hero == HeroId.Feedback ? src : null);
+                    break;
+                }
+                case FxId.Howl:
+                {
+                    Color g = new Color(0.62f, 1f, 0.3f);
+                    Vector3 ground = src != null ? src.transform.position : pos - Vector3.up * 2.8f;
+                    for (int i = 0; i < 3; i++) Emit("ringH", ground + Vector3.up * (0.15f + i * 0.9f), Quaternion.identity, g * (1.3f - i * 0.3f), param * (1f - i * 0.18f));
+                    Emit("ringV", pos, Quaternion.identity, g, 2.4f);
+                    Emit("streak", pos, along, g, 1.6f, 24);
+                    Emit("dustRing", ground + Vector3.up * 0.1f, Quaternion.identity, null, 2f, 30, 1.6f);
+                    LightFlash(pos, g, 12f, 12f, 0.7f);
+                    // no sound here: UltCast already plays the cast
+                    shake?.Shake(0.5f * near);
+                    break;
+                }
+                case FxId.Revive:
+                    Emit("rise", pos - Vector3.up * 0.8f, Quaternion.identity, new Color(1f, 0.85f, 0.4f), 1.2f, 30);
+                    Emit("beam", pos - Vector3.up, up, new Color(1f, 0.85f, 0.4f), 1f, 18);
+                    Emit("ringH", pos - Vector3.up * 0.9f, Quaternion.identity, new Color(1f, 0.85f, 0.4f), 2.6f);
+                    LightFlash(pos, new Color(1f, 0.85f, 0.45f), 7f, 7f, 0.6f);
+                    Sfx.Play3D("heal", pos, 0.9f);
+                    break;
+                case FxId.WallSplat:
+                    Emit("lines", TowardsCam(pos + dir * 0.4f), Quaternion.identity, new Color(1f, 1f, 0.92f), 1.7f);
+                    Emit("pow_" + PowOf(src), TowardsCam(pos + dir * 0.4f), Quaternion.identity, null, 2.1f);
+                    Emit("dustRing", pos + dir * 0.2f, along, null, 0.9f, 16);
+                    Emit("debris", pos + dir * 0.3f, along, new Color(0.82f, 0.62f, 0.56f), 1.1f, 12);
+                    Sfx.Play3D("slam", pos, 0.55f);
+                    shake?.Shake(0.28f * near);
+                    break;
                 case FxId.Footstep:
                     Sfx.Play3D("step", pos, 0.35f, 0.15f);
                     break;
@@ -692,13 +845,25 @@ namespace Ruckus
         static readonly Color[] paint = { new Color(0.66f, 0.46f, 1f), new Color(0.8f, 0.66f, 1f), new Color(0.52f, 0.32f, 0.96f), new Color(0.9f, 0.86f, 1f) };
         public static Color PaintColor() => paint[Random.Range(0, paint.Length)];
 
+        static string PowOf(Brawler src) => src == null ? "tok" : src.IsMob ? "mob" : src.Hero == HeroId.Voltaj ? "vol" : src.Hero == HeroId.Siren ? "sir" : "tok";
+        static Color ChipColor(Brawler src) => src == null ? new Color(1f, 0.85f, 0.3f) : Color.Lerp(SwingColor((int)src.Hero), Color.white, 0.35f);
+
+        /// <summary>A little nearer to the camera, so a burst is not swallowed by the body it hits.</summary>
+        static Vector3 TowardsCam(Vector3 p)
+        {
+            if (CameraRig.I == null) return p;
+            Vector3 d = CameraRig.I.transform.position - p;
+            return d.magnitude > 2f ? p + d.normalized * 0.7f : p;
+        }
+
         static Color SwingColor(int hero)
         {
             switch ((HeroId)hero)
             {
-                case HeroId.Tokmak: return new Color(1f, 0.16f, 0.24f);
-                case HeroId.Voltaj: return new Color(0.56f, 0.9f, 1f);
-                default: return new Color(0.66f, 0.48f, 1f);
+                case HeroId.Tokmak: return new Color(1f, 0.36f, 0.12f);
+                case HeroId.Voltaj: return new Color(0.14f, 0.66f, 1f);
+                case HeroId.Siren: return new Color(1f, 0.34f, 0.72f);
+                default: return new Color(0.62f, 0.95f, 0.25f);
             }
         }
 

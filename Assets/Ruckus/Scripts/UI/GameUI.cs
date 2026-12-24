@@ -352,7 +352,7 @@ namespace Ruckus
                 Game.I.StartHost((ushort)Game.Settings.port);
             }, new Color(0.45f, 0.05f, 0.09f, 0.95f), 30, UIKit.Pink);
             UIKit.Button(box, "back", Loc.S("BACK", "GERİ"), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-200, 40), new Vector2(220, 74), () => menuSub = 0, null, 28);
-            hostInfo.text = Loc.S("Local IP: ", "Yerel IP: ") + LocalIps() + Loc.S("\nFriends can join with this address and port. To play over the internet,\nforward this UDP port to your PC. Up to 4 players.", "\nArkadaşların bu adrese ve porta bağlanabilir. İnternet üzerinden oynamak için\nmodeminde bu portu (UDP) bilgisayarına yönlendirmen gerekir. En fazla 8 oyuncu.");
+            hostInfo.text = Loc.S("Local IP: ", "Yerel IP: ") + LocalIps() + Loc.S("\nFriends can join with this address and port. To play over the internet,\nforward this UDP port to your PC. Up to 4 players.", "\nArkadaşların bu adrese ve porta bağlanabilir. İnternet üzerinden oynamak için\nmodeminde bu portu (UDP) bilgisayarına yönlendirmen gerekir. En fazla 4 oyuncu.");
         }
 
         public static string LocalIps()

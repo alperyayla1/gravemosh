@@ -99,5 +99,27 @@ MonoBehaviour:
     m_InternalValue: 4294967295
   mvpSlotNv:
     m_InternalValue: -1
+  waveNv:
+    m_InternalValue: 0
+  wavesNv:
+    m_InternalValue: 0
+  waveStateNv:
+    m_InternalValue: 0
+  hordeLeftNv:
+    m_InternalValue: 0
+  waveTimeNv:
+    m_InternalValue: 0
+  waveParNv:
+    m_InternalValue: 0
+  rageNv:
+    m_InternalValue: 0
+  waveStarsNv:
+    m_InternalValue: 0
+  starsNv:
+    m_InternalValue: 0
+  encoresNv:
+    m_InternalValue: 0
+  bossNv:
+    m_InternalValue: 18446744073709551615
   interactMaskNv:
     m_InternalValue: 4294967295

@@ -14,7 +14,9 @@ namespace Ruckus
         float think, pathTimer, nextAttack, nextAbility, strafeSwitch, jumpCd, stuckT, rollCd, chargeUntil, retreatUntil, holdLightUntil;
         float strafeDir = 1f;
         Vector3 lastPos;
-        byte cLight, cSkill, cJump, cDash, cUlt, cInt;
+        byte cLight, cSkill, cJump, cDash, cUlt, cInt, cItem;
+        bool wantBooth;
+        float itemCd;
         float interactCd;
         readonly System.Random rnd;
         float aimErr, rollProb, attackDelay, abilityDelay, reaction;
@@ -164,8 +166,42 @@ namespace Ruckus
                 if (!ranged && dist < 3.2f && now > jumpCd && R01 < 0.006f && !charging) { cJump++; jumpCd = now + 4f; nextAttack = now + 0.25f; }
             }
 
+            // the booster booth is open and nobody is on top of us: break it
+            var booth = mm.kioskNv.Value;
+            if (wantBooth && booth.open && booth.spot < Arena.Kiosks.Count && b.carryNv.Value == 0 && (target == null || dist > 4f))
+            {
+                Vector3 kp = Arena.Kiosks[booth.spot], kd = kp - pos;
+                kd.y = 0;
+                if (kd.magnitude < 2.9f)
+                {
+                    aim = kp + Vector3.up * 1.2f;
+                    move = Vector3.zero;
+                    held = BrawlInput.HeldLight;
+                    if (now > nextAttack) { cLight++; nextAttack = now + 0.8f; }
+                }
+            }
+
+            // whatever is in the pocket: use it when somebody is close (the phone, when nobody is)
+            int pocket = b.itemNv.Value & 15;
+            if (pocket != 0 && now > itemCd && target != null && b.cur == null)
+            {
+                bool good = pocket == (int)ItemId.Phone ? dist > 7f && b.Hp > b.MaxHp * 0.5f : pocket == (int)ItemId.Box ? dist < 3.8f
+                          : pocket == (int)ItemId.Ghost ? dist > 5f && dist < 14f : dist > 2f && dist < 11f && los;
+                if (good && R01 < 0.04f) { cItem++; itemCd = now + 4f; }
+            }
+
+            // Night Watch: pull a downed ally up once nobody is on top of us
+            var fallen = MatchManager.DownedNear(b);
+            if (fallen != null && (dist > 3.2f || fallen.reviveNv.Value > 0.25f))
+            {
+                held = BrawlInput.HeldInteract;
+                move = Vector3.zero;
+                holdLightUntil = 0f;
+                nextAttack = now + 0.3f;
+            }
+
             // arena items: blast the amp when enemies crowd it, kick a brazier toward a close target
-            if (b.carryNv.Value == 0 && target != null && now > interactCd)
+            if (fallen == null && b.carryNv.Value == 0 && target != null && now > interactCd)
             {
                 uint imask = MatchManager.I.interactMaskNv.Value;
                 for (int i = 0; i < Arena.Interactables.Count; i++)
@@ -208,7 +244,7 @@ namespace Ruckus
             Vector3 af = aim - pos; af.y = 0;
             inp.yaw = af.sqrMagnitude > 0.01f ? Mathf.Atan2(af.x, af.z) * Mathf.Rad2Deg : b.transform.eulerAngles.y;
             inp.held = held;
-            inp.light = cLight; inp.skill = cSkill; inp.jump = cJump; inp.dash = cDash; inp.ult = cUlt; inp.interact = cInt;
+            inp.light = cLight; inp.skill = cSkill; inp.jump = cJump; inp.dash = cDash; inp.ult = cUlt; inp.interact = cInt; inp.item = cItem;
             b.input = inp;
         }
 
@@ -239,6 +275,7 @@ namespace Ruckus
         {
             Vector3 pos = b.transform.position;
             var mm = MatchManager.I;
+            wantBooth = false;
             // low health -> health pickup
             if (b.Hp < b.MaxHp * 0.35f)
             {
@@ -264,6 +301,31 @@ namespace Ruckus
                     Vector2 r = Random.insideUnitCircle * (GameConst.KothRadius - 1.5f);
                     goal = Arena.KothCenter + new Vector3(r.x, 0, r.y);
                     if (!targetNear) return;
+                }
+            }
+            if (mm.Mode == GameMode.NightWatch && b.Hp > b.MaxHp * 0.2f)
+            {
+                Brawler down = null;
+                float bd = 40f;
+                foreach (var a in Brawler.All)
+                {
+                    if (a == b || a.IsMob || !a.IsDead || a.Team != b.Team) continue;
+                    float d = Vector3.Distance(a.transform.position, pos);
+                    if (d < bd) { bd = d; down = a; }
+                }
+                if (down != null && (target == null || Vector3.Distance(target.transform.position, pos) > 3.5f)) { goal = down.transform.position; return; }
+            }
+            var booth = mm.kioskNv.Value;
+            if (booth.open && booth.spot < Arena.Kiosks.Count)
+            {
+                Vector3 kp = Arena.Kiosks[booth.spot];
+                float bd = Vector3.Distance(kp, pos);
+                if (bd < 15f && (target == null || Vector3.Distance(target.transform.position, pos) > Mathf.Max(5f, bd * 0.8f)))
+                {
+                    wantBooth = true;
+                    Vector3 off = pos - kp; off.y = 0;
+                    goal = kp + (off.sqrMagnitude > 0.1f ? off.normalized : Vector3.forward) * 2f;
+                    return;
                 }
             }
             if (target != null)
